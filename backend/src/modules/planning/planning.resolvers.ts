@@ -2,7 +2,7 @@ import type { GraphQLContext } from "../../shared/auth/context.js";
 import { requireUser } from "../../shared/auth/context.js";
 import type { DietInput, TrainingInput } from "./engine/index.js";
 import {
-  completeOnboarding, getActivePlan, previewPlan, setStartDate, setTrainingDays, setWorkoutReminder,
+  completeOnboarding, getActivePlan, previewPlan, resumePlan, setStartDate, startNextCycle, setTrainingDays, setWorkoutReminder,
   type ActivePlan, type OnboardingSubmission,
 } from "./planning.service.js";
 
@@ -82,8 +82,16 @@ export const planningResolvers = {
     },
     setTrainingDays: async (_p: unknown, args: { days: number }, ctx: GraphQLContext) =>
       presentPlan(await setTrainingDays(requireUser(ctx).id, args.days)),
-    setStartDate: async (_p: unknown, args: { date: string }, ctx: GraphQLContext) =>
-      presentPlan(await setStartDate(requireUser(ctx).id, args.date)),
+    setStartDate: async (_p: unknown, args: { date: string }, ctx: GraphQLContext) => {
+      const user = requireUser(ctx);
+      return presentPlan(await setStartDate(user.id, user.timeZone, args.date));
+    },
+    resumePlan: async (_p: unknown, args: { week: number; pausedFrom: string; date: string }, ctx: GraphQLContext) => {
+      const user = requireUser(ctx);
+      return presentPlan(await resumePlan(user.id, user.timeZone, args));
+    },
+    startNextCycle: async (_p: unknown, args: { input: { weightKg: number; targetWeightKg?: number | null; daysPerWeek: number; startDate: string } }, ctx: GraphQLContext) =>
+      presentPlan(await startNextCycle(requireUser(ctx).id, requireUser(ctx).timeZone, args.input)),
     setWorkoutReminder: async (_p: unknown, args: { time?: string | null }, ctx: GraphQLContext) =>
       presentPlan(await setWorkoutReminder(requireUser(ctx).id, args.time ?? null)),
   },

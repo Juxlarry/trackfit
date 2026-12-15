@@ -1,13 +1,13 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { useApolloClient, useMutation } from "@apollo/client/react";
+import { useApolloClient, useMutation, useQuery } from "@apollo/client/react";
 import {
   Activity, Bell, Bike, CalendarDays, Check, Dumbbell, Flame, Footprints, HeartPulse, LogOut, Minus, Mountain, Music, Pencil, PersonStanding,
-  Play, Plus, Repeat, Scale, Ship, Target, Trophy, Waves, type LucideIcon,
+  Box, Play, Plus, Repeat, Scale, Ship, Target, Trophy, Waves, type LucideIcon,
 } from "lucide-react";
 import { ACTIVITY_TYPES, CARDIO_LIKE_TO_TYPE, ROUTINES, WARMUPS, estimateActivityKcal, type Effort } from "@engine";
 import { useAuth } from "../auth/AuthContext";
-import { LOG_ACTIVITY, LOG_WEIGHT, MY_PLAN, SET_REMINDER, SET_START_DATE, SET_TRAINING_DAYS, UPDATE_UNITS } from "../graphql/operations";
+import { LOG_ACTIVITY, LOG_WEIGHT, MY_PLAN, SET_REMINDER, SET_START_DATE, SET_TRAINING_DAYS, START_NEXT_CYCLE, UPDATE_UNITS, WEIGHT_HISTORY } from "../graphql/operations";
 import type { PlannedSessionDto } from "../graphql/types";
 import { usePlan, useUnits } from "../hooks/usePlan";
 import { DaysControl, ExerciseList, useGuide } from "../components/plan/PlanBits";
@@ -28,7 +28,7 @@ export const ACT_TILES: [string, LucideIcon, string, string][] = [
 
 type Open =
   | { t: "activity"; kind: string; date: string }
-  | { t: "weigh" } | { t: "reminder" } | { t: "audit" } | { t: "profile" }
+  | { t: "weigh" } | { t: "reminder" } | { t: "audit" } | { t: "profile" } | { t: "checkin" }
   | { t: "preview"; session: PlannedSessionDto; date: string };
 
 interface SheetsApi {
@@ -37,6 +37,8 @@ interface SheetsApi {
   reminder: () => void;
   audit: () => void;
   profile: () => void;
+  /** End-of-cycle check-in that builds the next cycle. */
+  checkin: () => void;
   preview: (session: PlannedSessionDto, date: string) => void;
   guide: (name: string, pattern: string | null) => void;
   /** Bumped when a local-only flag changes so pages re-read it. */
@@ -56,6 +58,7 @@ export function AppSheets({ children }: { children: ReactNode }) {
     reminder: () => swapTo({ t: "reminder" }),
     audit: () => swapTo({ t: "audit" }),
     profile: () => swapTo({ t: "profile" }),
+    checkin: () => swapTo({ t: "checkin" }),
     preview: (session, date) => swapTo({ t: "preview", session, date }),
     guide: guide.open,
     flagsVersion,
@@ -75,6 +78,7 @@ export function AppSheets({ children }: { children: ReactNode }) {
       <Sheet open={open?.t === "profile"} onClose={close} label="Profile and settings">
         {open?.t === "profile" && <ProfileSheet onReminder={() => swapTo({ t: "reminder" })} onDone={close} />}
       </Sheet>
+      <Sheet open={open?.t === "checkin"} onClose={close} label="Cycle check-in">{open?.t === "checkin" && <CheckInSheet onDone={close} />}</Sheet>
       <Sheet open={open?.t === "preview"} onClose={close} label="Session preview">
         {open?.t === "preview" && <PreviewSheet session={open.session} date={open.date} onGuide={guide.open} onDone={close} onSeen={bump} />}
       </Sheet>
@@ -202,6 +206,64 @@ function WeighInSheet({ onDone }: { onDone: () => void }) {
         <button className="stepbtn" type="button" aria-label="Increase" onClick={() => setKg((v) => Math.min(300, v + step))}><Plus /></button>
       </div>
       <button type="button" className="cta" disabled={loading} onClick={() => void save()}>Save weigh-in<Check /></button>
+    </>
+  );
+}
+
+function KgStepper({ kg, onChange, label }: { kg: number; onChange: (kg: number) => void; label: string }) {
+  const units = useUnits();
+  const step = units.unit === "kg" ? 0.1 : 0.5 / 2.20462;
+  return (
+    <div className="readout" style={{ margin: "6px 0" }} role="group" aria-label={label}>
+      <button className="stepbtn" type="button" aria-label={`Decrease ${label.toLowerCase()}`} onClick={() => onChange(Math.max(35, kg - step))}><Minus /></button>
+      <div className="big"><output className="mono">{units.unit === "kg" ? (Math.round(kg * 10) / 10).toFixed(1) : units.toDisplay(kg)}</output><span className="u">{units.unit}</span></div>
+      <button className="stepbtn" type="button" aria-label={`Increase ${label.toLowerCase()}`} onClick={() => onChange(Math.min(250, kg + step))}><Plus /></button>
+    </div>
+  );
+}
+
+function CheckInSheet({ onDone }: { onDone: () => void }) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { plan } = usePlan();
+  const units = useUnits();
+  const wQ = useQuery<{ weightHistory: { weightKg: number }[] }>(WEIGHT_HISTORY, { variables: { limit: 30 } });
+  const latest = wQ.data?.weightHistory[0]?.weightKg;
+  const [kg, setKg] = useState<number | null>(null);
+  const [goalKg, setGoalKg] = useState<number | null>(plan?.profile.targetWeightKg ?? null);
+  const [days, setDays] = useState(plan?.daysPerWeek ?? 3);
+  const [run, { loading }] = useMutation(START_NEXT_CYCLE, { refetchQueries: [{ query: MY_PLAN }, ...REFETCH_LOGS], awaitRefetchQueries: true });
+  if (!plan) return null;
+  const weight = kg ?? latest ?? plan.profile.startWeightKg;
+  const next = plan.cycleNumber + 1;
+  const change = Math.round((weight - plan.profile.startWeightKg) * 10) / 10;
+  const save = async () => {
+    try {
+      await run({ variables: { input: { weightKg: Math.round(weight * 10) / 10, targetWeightKg: goalKg == null ? null : Math.round(goalKg * 10) / 10, daysPerWeek: days, startDate: localToday() } } });
+      toast(`Cycle ${next} is ready. It starts today.`);
+      onDone();
+    } catch (e) { toast(e instanceof Error ? e.message : "Couldn't build your next cycle. Try again."); }
+  };
+  return (
+    <>
+      <p className="sh-k">Cycle {plan.cycleNumber} check-in</p>
+      <button type="button" className="ghost" style={{ margin: "4px 0 14px" }} onClick={() => { onDone(); navigate(`/progress/board?v=cycle&cy=${plan.cycleNumber}&replay=1&from=checkin`); }}>
+        <Box />Watch your 6 weeks
+      </button>
+      <h3>{goalKg == null ? "Two" : "Three"} quick questions</h3>
+      <p>Your answers set the calories, training days and weights for cycle {next}. Your logs and photos stay.</p>
+      <p style={{ fontWeight: 600, margin: "18px 0 4px" }}>What do you weigh this morning?</p>
+      <KgStepper kg={weight} onChange={setKg} label="Current weight" />
+      <p className="help">{change === 0 ? "Same as the start of this cycle." : `${change > 0 ? "Up" : "Down"} ${units.fmt(Math.abs(change))} since this cycle started.`}</p>
+      {goalKg != null && (
+        <>
+          <p style={{ fontWeight: 600, margin: "18px 0 4px" }}>Still aiming for this goal weight?</p>
+          <KgStepper kg={goalKg} onChange={setGoalKg} label="Goal weight" />
+        </>
+      )}
+      <p style={{ fontWeight: 600, margin: "18px 0 8px" }}>How many days can you train next cycle?</p>
+      <DaysControl value={days} min={plan.dayRange.min} max={plan.dayRange.max} onChange={setDays} />
+      <button type="button" className="cta" style={{ marginTop: 20 }} disabled={loading} onClick={() => void save()}>Build cycle {next}<Check /></button>
     </>
   );
 }

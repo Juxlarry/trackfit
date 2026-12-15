@@ -169,6 +169,7 @@ export const PLAN_FIELDS = gql`
     daysPerWeek
     dayRange { min max }
     splitLabel
+    pauses { pausedFrom resumedOn resumeWeek }
     targets { bmr tdee kcal proteinG carbsG fatG }
     projection { weeks weeklyRateKg endDate }
     sessions {
@@ -190,7 +191,7 @@ export const PLAN_FIELDS = gql`
 
 export const MY_PLAN = gql`
   query MyPlan {
-    me { id displayName email units }
+    me { id displayName email units timeZone }
     myPlan { ...PlanFields }
   }
   ${PLAN_FIELDS}
@@ -215,6 +216,22 @@ export const SET_TRAINING_DAYS = gql`
 export const SET_START_DATE = gql`
   mutation SetStartDate($date: String!) { setStartDate(date: $date) { ...PlanFields } }
   ${PLAN_FIELDS}
+`;
+
+export const START_NEXT_CYCLE = gql`
+  mutation StartNextCycle($input: CheckInInput!) { startNextCycle(input: $input) { ...PlanFields } }
+  ${PLAN_FIELDS}
+`;
+
+export const RESUME_PLAN = gql`
+  mutation ResumePlan($week: Int!, $pausedFrom: String!, $date: String!) {
+    resumePlan(week: $week, pausedFrom: $pausedFrom, date: $date) { ...PlanFields }
+  }
+  ${PLAN_FIELDS}
+`;
+
+export const UPDATE_TIME_ZONE = gql`
+  mutation UpdateTimeZone($timeZone: String!) { updateProfile(input: { timeZone: $timeZone }) { id timeZone } }
 `;
 
 export const SET_REMINDER = gql`

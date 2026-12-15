@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "./auth/AuthContext";
 import { usePlan } from "./hooks/usePlan";
+import { useTimeZoneSync } from "./hooks/useTimeZoneSync";
 import { OnboardingFlow } from "./onboarding/OnboardingFlow";
 import { AppLayout } from "./app/AppLayout";
 import { TodayPage } from "./app/TodayPage";
@@ -15,6 +16,8 @@ import { WelcomePage, WelcomePhotoPage } from "./pages/WelcomePage";
 // MVP 1 screens (and recharts) load only when opened.
 const WeightPage = lazy(() => import("./pages/WeightPage").then((m) => ({ default: m.WeightPage })));
 const WorkoutsPage = lazy(() => import("./pages/WorkoutsPage").then((m) => ({ default: m.WorkoutsPage })));
+// The 3D progress board (and three.js) loads only when opened.
+const BoardPage = lazy(() => import("./board/BoardPage"));
 const TemplatesPage = lazy(() => import("./pages/TemplatesPage").then((m) => ({ default: m.TemplatesPage })));
 
 /** "/" sends people where they belong: their plan, or the onboarding quiz. */
@@ -37,6 +40,7 @@ function Legacy({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  useTimeZoneSync();
   return (
     <Routes>
       <Route path="/" element={<Home />} />
@@ -50,6 +54,7 @@ export default function App() {
         <Route path="/train" element={<TrainPage />} />
         <Route path="/fuel" element={<FuelPage />} />
         <Route path="/progress" element={<ProgressPage />} />
+        <Route path="/progress/board" element={<Suspense fallback={<p className="boot">Loading your board…</p>}><BoardPage /></Suspense>} />
         <Route path="/session/:templateId" element={<SessionPage />} />
         <Route path="/weight" element={<Legacy><WeightPage /></Legacy>} />
         <Route path="/workouts" element={<Legacy><WorkoutsPage /></Legacy>} />

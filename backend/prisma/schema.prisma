@@ -37,6 +37,8 @@ model User {
   phoneNumber String?  @unique
   email       String?  @unique
   units       UnitsPreference @default(METRIC)
+  /// IANA time zone from the user's device, e.g. "Africa/Accra" (sql/004).
+  timeZone    String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   onboardedAt DateTime?
@@ -306,9 +308,26 @@ model GeneratedProgram {
 
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   templates WorkoutTemplate[]
+  pauses    ProgramPause[]
 
   @@schema("tracking")
   @@map("generated_programs")
+}
+
+/// A break in a cycle: resumed on resumedOn at resumeWeek rather than where the calendar had got to (sql/004).
+model ProgramPause {
+  id         String   @id @default(uuid())
+  programId  String
+  pausedFrom DateTime @db.Date
+  resumedOn  DateTime @db.Date
+  resumeWeek Int      @db.SmallInt
+  createdAt  DateTime @default(now())
+
+  program GeneratedProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@index([programId, resumedOn])
+  @@schema("tracking")
+  @@map("program_pauses")
 }
 
 model ActivityLog {

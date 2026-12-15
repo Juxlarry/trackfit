@@ -56,8 +56,10 @@ export const trackingResolvers = {
       };
     },
 
-    workoutSessionsBetween: (_p: unknown, args: { from: string; to: string }, ctx: GraphQLContext) =>
-      listWorkoutSessionsBetween(requireUser(ctx).id, assertIsoDate(args.from, "from"), assertIsoDate(args.to, "to")),
+    workoutSessionsBetween: (_p: unknown, args: { from: string; to: string }, ctx: GraphQLContext) => {
+      const user = requireUser(ctx);
+      return listWorkoutSessionsBetween(user.id, assertIsoDate(args.from, "from"), assertIsoDate(args.to, "to"), user.timeZone);
+    },
 
     activityLogs: (_p: unknown, args: { from: string; to: string }, ctx: GraphQLContext) =>
       listActivityLogs(requireUser(ctx).id, assertIsoDate(args.from, "from"), assertIsoDate(args.to, "to")),

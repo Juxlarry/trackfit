@@ -1,19 +1,21 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useQuery } from "@apollo/client/react";
-import { ArrowRight, Check, Eye, Lightbulb, Play, Plus, CirclePlus } from "lucide-react";
-import { ACTIVITY_TYPES, MEAL_SLOTS, addDaysIso, daysBetween, weekdayOf } from "@engine";
-import { ACTIVITY_LOGS, MEAL_DAY, SESSIONS_BETWEEN, WEIGHT_HISTORY } from "../graphql/operations";
+import { useMutation, useQuery } from "@apollo/client/react";
+import { ArrowRight, Check, ClipboardCheck, Eye, Lightbulb, Play, Plus, CirclePlus, RotateCcw } from "lucide-react";
+import { ACTIVITY_TYPES, CYCLE_DAYS, MEAL_SLOTS, addDaysIso, daysBetween, isPaused, latestPause, weekdayOf } from "@engine";
+import { ACTIVITY_LOGS, MEAL_DAY, MY_PLAN, RESUME_PLAN, SESSIONS_BETWEEN, SET_START_DATE, WEIGHT_HISTORY } from "../graphql/operations";
 import type { ActivityDto, ActivePlanDto, MealDayDto, SessionSummaryDto } from "../graphql/types";
 import { usePlan, useUnits } from "../hooks/usePlan";
+import { useCycle } from "../hooks/useCycle";
+import { useToast } from "../components/ui/Toast";
 import { ExerciseFigure } from "../figures/Figures";
 import { patOf } from "../figures/figureEngine";
 import { Ring } from "../components/ui/Ring";
-import { DAYS, DAYS_LONG, dayLabel, dayOfMonth, greeting, localToday } from "../lib/dates";
+import { DAYS, DAYS_LONG, dayLabel, dayOfMonth, dayShort, greeting, localToday } from "../lib/dates";
 import { SLOT_LABEL } from "../onboarding/screens";
 import { ViewHead } from "./AppLayout";
 import { ACT_ICON, useSheets } from "./AppSheets";
-import { CYCLE_DAYS, checkinText, cycleWeek, firstSessionFrom, musclesFor, readFlags, sessionOn, sessionsByDate, weekDates } from "./planUtil";
+import { awayText, checkinText, firstSessionFrom, musclesFor, readFlags, sessionOn, sessionsByDate, weekDates, writeFlags } from "./planUtil";
 
 export function Peek({ pattern }: { pattern: string | null }) {
   const p = pattern ?? "squat";
@@ -52,6 +54,12 @@ export function TodayPage() {
   const mealQ = useQuery<{ mealDay: MealDayDto }>(MEAL_DAY, { variables: { date: today } });
   const wQ = useQuery<{ weightHistory: { recordedAt: string }[] }>(WEIGHT_HISTORY, { variables: { limit: 30 }, fetchPolicy: "cache-and-network" });
   const done = sessionsByDate(sessQ.data?.workoutSessionsBetween);
+  const cyc = useCycle(plan, today);
+  const toast = useToast();
+  const planRefetch = { refetchQueries: [{ query: MY_PLAN }], awaitRefetchQueries: true };
+  const [setStart, startM] = useMutation(SET_START_DATE, planRefetch);
+  const [resumePlan, resumeM] = useMutation(RESUME_PLAN, planRefetch);
+  const [, setDismissedNow] = useState(0);
   const flags = readFlags(plan.programId);
   void sheets.flagsVersion;
 
@@ -62,8 +70,82 @@ export function TodayPage() {
   const openSession = (date: string) => { const ss = sessionOn(plan, date); if (ss) navigate(`/session/${ss.templateId ?? "x"}?date=${date}`); };
   const lightGhost = { borderColor: "color-mix(in srgb,var(--hero-fg) 28%,transparent)", color: "var(--hero-fg)" } as CSSProperties;
 
+  // A break is identified by the last workout before it, so "Not now" only hides this one.
+  const awayKey = cyc.lastTrained ?? plan.startDate;
+  const neverTrained = !cyc.lastTrained || cyc.lastTrained < plan.startDate;
+  const showBack = !cyc.loading && cyc.status.onBreak && flags.backDismissed !== awayKey;
+  const busy = startM.loading || resumeM.loading;
+  const restart = async () => {
+    try {
+      await setStart({ variables: { date: today } });
+      toast("Fresh start. Week 1 begins today.");
+    } catch (e) { toast(e instanceof Error ? e.message : "Couldn't restart your plan."); }
+  };
+  // Carry on at the week they had reached; the break starts the day after their last workout.
+  const resume = async () => {
+    try {
+      const dayAfter = addDaysIso(cyc.lastTrained!, 1);
+      const floor = latestPause(plan.pauses)?.resumedOn ?? plan.startDate;
+      await resumePlan({ variables: { week: cyc.week, pausedFrom: dayAfter > floor ? dayAfter : floor, date: today } });
+      toast(`Welcome back. You're on week ${cyc.week} of 6 again.`);
+    } catch (e) { toast(e instanceof Error ? e.message : "Couldn't resume your plan."); }
+  };
+  const notNow = () => {
+    writeFlags(plan.programId, { backDismissed: awayKey });
+    setDismissedNow((n) => n + 1);
+  };
+  const firstUp = firstSessionFrom(plan, today);
+  const easeNote = cyc.status.daysAway > 21 ? " Your first sessions use lighter weights while your strength comes back." : "";
+
   let hero;
-  if (before) {
+  if (showBack && !neverTrained) {
+    // Stopped part-way (even past the cycle's end date): offer to carry on from the week they reached.
+    hero = (
+      <section className="hero-card fadein">
+        <div className="hero-pad">
+          <p className="k">Welcome back</p>
+          <h2>It's been {awayText(cyc.status.daysAway)}. Pick up at week {cyc.week}.</h2>
+          <p>You stopped during week {cyc.week} of 6. Carry on from there and the rest of your cycle moves to fit, or start over at week 1.{easeNote}</p>
+          <div className="row">
+            <button type="button" className="cta small-cta pulse" disabled={busy} onClick={() => void resume()}>Resume at week {cyc.week}<Play /></button>
+            <button type="button" className="ghost" style={lightGhost} disabled={busy} onClick={() => void restart()}>Start over at week 1</button>
+          </div>
+          <button type="button" className="linkbtn" style={{ color: "var(--hero-fg)", marginTop: 10 }} onClick={notNow}>Not now</button>
+        </div>
+        <Peek pattern={firstUp.session.exercises[0]?.pattern ?? null} />
+      </section>
+    );
+  } else if (cyc.status.ended) {
+    hero = (
+      <section className="hero-card fadein">
+        <div className="hero-pad">
+          <p className="k">Cycle complete</p>
+          <h2>Cycle {plan.cycleNumber} is done.</h2>
+          <p>It ended on {dayShort(plan.endDate)}. Do your 2-minute check-in and we'll build cycle {plan.cycleNumber + 1} from where you are now. Or repeat cycle {plan.cycleNumber} from today if you'd rather rebuild first.</p>
+          <div className="row">
+            <button type="button" className="cta small-cta pulse" onClick={sheets.checkin}>Do your check-in<ClipboardCheck /></button>
+            <button type="button" className="ghost" style={lightGhost} disabled={busy} onClick={() => void restart()}>Repeat cycle {plan.cycleNumber}</button>
+          </div>
+        </div>
+        <Peek pattern={firstUp.session.exercises[0]?.pattern ?? null} />
+      </section>
+    );
+  } else if (showBack) {
+    hero = (
+      <section className="hero-card fadein">
+        <div className="hero-pad">
+          <p className="k">Let's begin</p>
+          <h2>Let's get your first workout in.</h2>
+          <p>Your plan started on {dayShort(plan.startDate)}. Restart it from today so week 1 begins now.</p>
+          <div className="row">
+            <button type="button" className="cta small-cta pulse" disabled={busy} onClick={() => void restart()}>Start from today<RotateCcw /></button>
+            <button type="button" className="ghost" style={lightGhost} onClick={notNow}>Keep my dates</button>
+          </div>
+        </div>
+        <Peek pattern={firstUp.session.exercises[0]?.pattern ?? null} />
+      </section>
+    );
+  } else if (before) {
     const f = firstSessionFrom(plan, plan.startDate);
     const n = daysBetween(today, plan.startDate);
     hero = (
@@ -137,7 +219,8 @@ export function TodayPage() {
   const nextMeal = menu?.items.find((m) => !m.eaten);
   const tip = tipFor(plan);
   const acts = actQ.data?.activityLogs ?? [];
-  const elapsed = Math.min(100, Math.max(4, (daysBetween(plan.startDate, today) / CYCLE_DAYS) * 100));
+  // Days left rather than days since start, so a resumed cycle's bar reflects its moved end date.
+  const elapsed = Math.min(100, Math.max(4, ((CYCLE_DAYS - daysBetween(today, plan.endDate)) / CYCLE_DAYS) * 100));
 
   return (
     <div className="view-in">
@@ -147,14 +230,14 @@ export function TodayPage() {
           {hero}
           <section className="card fadein" style={{ "--d": ".08s" } as CSSProperties}>
             <div className="card-h">
-              <div><h3>This week</h3><p>Cycle {plan.cycleNumber}, week {cycleWeek(plan, today)} of 6. {plan.splitLabel}.</p></div>
+              <div><h3>This week</h3><p>Cycle {plan.cycleNumber}, week {cyc.week} of 6. {plan.splitLabel}.</p></div>
               <Link className="linkbtn" to="/train">Full plan<ArrowRight /></Link>
             </div>
             <div className="wkstrip">
               {week.map((date, k) => {
                 const ss = sessionOn(plan, date);
                 const dn = done.get(date);
-                const missed = ss && !dn && date < today && date >= plan.startDate;
+                const missed = ss && !dn && date < today && date >= plan.startDate && !isPaused(date, plan.pauses);
                 return (
                   <div key={date} className={`wk${ss ? " train" : ""}${dn ? " done" : ""}${missed ? " missed" : ""}${date === today ? " today" : ""}`}>
                     <span>{DAYS[k]}</span><span className="c">{dn ? <Check /> : dayOfMonth(date)}</span><small>{ss?.name ?? "Rest"}</small>
@@ -202,6 +285,7 @@ export function TodayPage() {
           <section className="card fadein" style={{ "--d": ".24s" } as CSSProperties}>
             <div className="card-h"><div><h3>Cycle check-in</h3><p>{checkinText(plan, today)}</p></div></div>
             <div className="ess-bar" style={{ margin: 0 }}><i style={{ width: `${elapsed}%` }} /></div>
+            {cyc.status.checkinOpen && <div className="btnrow" style={{ marginTop: 14 }}><button type="button" className="cta small-cta" onClick={sheets.checkin}>Start check-in<ClipboardCheck /></button></div>}
           </section>
         </div>
       </div>

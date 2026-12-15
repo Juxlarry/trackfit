@@ -10,12 +10,16 @@ export const identityTypeDefs = /* GraphQL */ `
     phoneNumber: String
     email: String
     units: UnitsPreference!
+    "IANA time zone from the user's device. The server uses it for 'today'."
+    timeZone: String
     createdAt: String!
   }
 
   input UpdateProfileInput {
     displayName: String
     units: UnitsPreference
+    "IANA name, e.g. Africa/Accra."
+    timeZone: String
   }
 
   type Query {

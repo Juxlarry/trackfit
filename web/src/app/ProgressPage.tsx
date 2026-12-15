@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@apollo/client/react";
-import { Camera, CircleAlert, HeartPulse, Lock, Plus, TrendingUp } from "lucide-react";
-import { addDaysIso, daysBetween, mondayOf } from "@engine";
+import { Box, Camera, CircleAlert, ClipboardCheck, HeartPulse, Lock, Plus, TrendingUp } from "lucide-react";
+import { Link } from "react-router-dom";
+import { addDaysIso, daysBetween, isPaused, mondayOf } from "@engine";
 import { ACTIVITY_LOGS, LAST_SETS, SESSIONS_BETWEEN, WEIGHT_HISTORY } from "../graphql/operations";
 import type { ActivePlanDto, ActivityDto, SessionSummaryDto } from "../graphql/types";
 import { usePlan, useUnits } from "../hooks/usePlan";
@@ -110,9 +111,12 @@ export function ProgressPage() {
   const sheets = useSheets();
   const today = useMemo(() => localToday(), []);
   const heatStart = mondayOf(plan.startDate);
-  const heatEnd = addDaysIso(heatStart, 41);
+  // 6 rows normally; more when a break moved the cycle's end date out.
+  const heatRows = Math.max(6, Math.ceil((daysBetween(heatStart, plan.endDate) + 1) / 7));
+  const heatEnd = addDaysIso(heatStart, heatRows * 7 - 1);
   const wkMon = mondayOf(today);
   const wQ = useQuery<{ weightHistory: WeightRow[] }>(WEIGHT_HISTORY, { variables: { limit: 90 }, fetchPolicy: "cache-and-network" });
+  // The cycle can run past the heatmap's 6 grid weeks when it starts mid-week, so fetch to its end date.
   const sQ = useQuery<{ workoutSessionsBetween: SessionSummaryDto[] }>(SESSIONS_BETWEEN, { variables: { from: heatStart, to: heatEnd }, fetchPolicy: "cache-and-network" });
   const aQ = useQuery<{ activityLogs: ActivityDto[] }>(ACTIVITY_LOGS, { variables: { from: heatStart, to: heatEnd }, fetchPolicy: "cache-and-network" });
   const hQ = useQuery<{ workoutHistory: Hist[] }>(LAST_SETS, { fetchPolicy: "cache-and-network" });
@@ -127,8 +131,9 @@ export function ProgressPage() {
   const acts = aQ.data?.activityLogs ?? [];
   const actDays = new Set(acts.map((a) => a.performedOn));
   let planned = 0;
-  for (let k = 0; k < CYCLE_DAYS; k++) { const d = addDaysIso(plan.startDate, k); if (d <= today && sessionOn(plan, d)) planned++; }
-  const doneCount = [...done.keys()].filter((d) => d >= plan.startDate).length;
+  // Planned days from the start to today (or the cycle's end), leaving out breaks.
+  for (let d = plan.startDate; d <= today && d <= plan.endDate; d = addDaysIso(d, 1)) if (sessionOn(plan, d) && !isPaused(d, plan.pauses)) planned++;
+  const doneCount = [...done.keys()].filter((d) => d >= plan.startDate && d <= plan.endDate && d <= today).length;
   const wkCardio = acts.filter((a) => a.performedOn >= wkMon && (a.kind === "CARDIO" || a.kind === "SPORT"));
   const cMin = wkCardio.reduce((a, x) => a + x.durationMinutes, 0);
   const cKm = wkCardio.reduce((a, x) => a + (x.distanceKm ?? 0), 0);
@@ -168,14 +173,17 @@ export function ProgressPage() {
         </div>
         <div className="acol">
           <section className="card fadein" style={{ "--d": ".05s" } as CSSProperties}>
-            <div className="card-h"><div><h3>Consistency</h3><p>{doneCount} of {planned} planned sessions done so far</p></div></div>
+            <div className="card-h">
+              <div><h3>Consistency</h3><p>{doneCount} of {planned} planned sessions done so far</p></div>
+              <Link className="linkbtn" to="/progress/board"><Box />3D view</Link>
+            </div>
             <div className="heat">
               <span />{DAYS.map((d) => <span key={d} style={{ textAlign: "center" }}>{d[0]}</span>)}
-              {[0, 1, 2, 3, 4, 5].map((w) => (
+              {Array.from({ length: heatRows }, (_, w) => w).map((w) => (
                 <Row key={w} w={w}>
                   {[0, 1, 2, 3, 4, 5, 6].map((k) => {
                     const d = addDaysIso(heatStart, w * 7 + k);
-                    const c = done.has(d) ? "d" : actDays.has(d) ? "c" : d > today && d >= plan.startDate && sessionOn(plan, d) ? "p" : d > today ? "f" : "";
+                    const c = done.has(d) ? "d" : actDays.has(d) ? "c" : isPaused(d, plan.pauses) ? "z" : d > today && d >= plan.startDate && sessionOn(plan, d) ? "p" : d > today ? "f" : "";
                     return <i key={d} className={c} title={dayShort(d)} />;
                   })}
                 </Row>
@@ -184,6 +192,7 @@ export function ProgressPage() {
             <div className="legend">
               <span><i style={{ background: "var(--lime)" }} />Workout</span><span><i style={{ background: "var(--coral)" }} />Other activity</span>
               <span><i style={{ background: "color-mix(in srgb,var(--ink) 18%,var(--sunk))" }} />Planned</span>
+              {plan.pauses.length > 0 && <span><i className="z" />Break</span>}
             </div>
           </section>
           <section className="card fadein" style={{ "--d": ".1s" } as CSSProperties}>
@@ -218,6 +227,7 @@ export function ProgressPage() {
           </section>
           <section className="card fadein" style={{ "--d": ".2s" } as CSSProperties}>
             <div className="card-h"><div><h3>Cycle check-in</h3><p>{checkinText(plan, today)}</p></div></div>
+            {today >= plan.endDate && <div className="btnrow" style={{ marginTop: 14 }}><button type="button" className="cta small-cta" onClick={sheets.checkin}>Start check-in<ClipboardCheck /></button></div>}
           </section>
         </div>
       </div>

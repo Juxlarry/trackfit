@@ -192,12 +192,30 @@ export const planningTypeDefs = /* GraphQL */ `
     daysPerWeek: Int!
     dayRange: DayRange!
     splitLabel: String!
+    "Breaks in this cycle, oldest first. Days inside one aren't missed sessions."
+    pauses: [PlanPause!]!
     targets: PlanTargets!
     projection: PlanProjection
     sessions: [PlannedSession!]!
     restDays: [RestDay!]!
     adaptations: [Adaptation!]!
     profile: PlanProfile!
+  }
+
+  "End-of-cycle check-in answers."
+  input CheckInInput {
+    weightKg: Float!
+    "Leave out to keep the current goal weight."
+    targetWeightKg: Float
+    daysPerWeek: Int!
+    startDate: String!
+  }
+
+  "A break in a cycle: no training from pausedFrom, picked up on resumedOn at resumeWeek."
+  type PlanPause {
+    pausedFrom: String!
+    resumedOn: String!
+    resumeWeek: Int!
   }
 
   type OnboardingResult {
@@ -218,7 +236,12 @@ export const planningTypeDefs = /* GraphQL */ `
     completeOnboarding(input: OnboardingInput!): OnboardingResult!
     "±1 day rule: anywhere in dayRange."
     setTrainingDays(days: Int!): ActivePlan!
+    "Moves the start date. Also 'start over at week 1' after a break: clears the cycle's breaks."
     setStartDate(date: String!): ActivePlan!
+    "Back from a break: carry on at the given week from date (today). pausedFrom is the day after the last workout."
+    resumePlan(week: Int!, pausedFrom: String!, date: String!): ActivePlan!
+    "End-of-cycle check-in: logs the weigh-in, saves the answers and builds the next 6-week cycle. Opens on the cycle's last day."
+    startNextCycle(input: CheckInInput!): ActivePlan!
     "HH:MM 24-hour, or null to turn reminders off."
     setWorkoutReminder(time: String): ActivePlan!
   }

@@ -26,7 +26,8 @@ process.env.DEV_AUTH_BYPASS = "true";
   await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
   await admin.query(`CREATE DATABASE "${dbName}"`);
   await admin.end();
-  execFileSync("npx", ["tsx", "scripts/migrate.ts"], { env: { ...process.env, DATABASE_URL: TEST_DB }, stdio: "pipe" });
+  // Run the migrator with this Node and tsx directly: "npx" is npx.cmd on Windows and can't be spawned by name.
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/migrate.ts"], { env: { ...process.env, DATABASE_URL: TEST_DB }, stdio: "pipe" });
 }
 
 const { ApolloServer } = await import("@apollo/server");
@@ -34,7 +35,7 @@ const { typeDefs, resolvers } = await import("./graphql/schema.js");
 const { pool } = await import("./shared/db/pool.js");
 const { ConsoleMailer, setMailer } = await import("./shared/email/mailer.js");
 const { findUserById } = await import("./modules/identity/identity.repository.js");
-const { addDaysIso, toIsoDate } = await import("./modules/planning/engine/index.js");
+const { addDaysIso, localDateIn, toIsoDate } = await import("./modules/planning/engine/index.js");
 
 const mailer = new ConsoleMailer();
 setMailer(mailer);
@@ -226,6 +227,72 @@ test("redoing onboarding starts cycle 2 and archives cycle 1", async () => {
   assert.deepEqual(rows, [{ status: "ACTIVE", n: 1 }, { status: "ARCHIVED", n: 1 }]);
 });
 
+const CHECKIN = `mutation($i:CheckInInput!){ startNextCycle(input:$i){ cycleNumber startDate endDate onboardingDays daysPerWeek sessions{ name } profile{ startWeightKg } } }`;
+test("check-in: closed mid-cycle, then builds the next cycle from the answers", async () => {
+  const early = await gql(CHECKIN, { i: { weightKg: 79.5, daysPerWeek: 3, startDate: today } }, jay);
+  assert.equal(early.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  assert.match(early.errors?.[0].message, /check-in opens/);
+  // Move the active cycle into the past: the user stopped training and came back after it ended.
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2::date, end_date = $3::date WHERE user_id = $1 AND status = 'ACTIVE'`,
+    [jay, addDaysIso(today, -60), addDaysIso(today, -19)]);
+  const badDays = await gql(CHECKIN, { i: { weightKg: 79.5, daysPerWeek: 9, startDate: today } }, jay);
+  assert.equal(badDays.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  const badTarget = await gql(CHECKIN, { i: { weightKg: 79.5, targetWeightKg: 95, daysPerWeek: 3, startDate: today } }, jay);
+  assert.equal(badTarget.errors?.[0].extensions.code, "BAD_USER_INPUT", "a fat-loss goal can't be above the current weight");
+
+  const d = await ok(CHECKIN, { i: { weightKg: 79.5, targetWeightKg: 72, daysPerWeek: 4, startDate: today } }, jay);
+  const p = d.startNextCycle;
+  assert.equal(p.cycleNumber, 3);
+  assert.equal(p.startDate, today);
+  assert.equal(p.endDate, addDaysIso(today, 41));
+  assert.equal(p.onboardingDays, 3, "the ±1 rule stays anchored to onboarding");
+  assert.equal(p.daysPerWeek, 4);
+  assert.equal(p.sessions.length, 4);
+  assert.equal(p.profile.startWeightKg, 79.5, "the new cycle starts from the check-in weight");
+  const w = await ok(`{ weightHistory(limit:1){ weightKg } }`, {}, jay);
+  assert.equal(w.weightHistory[0].weightKg, 79.5, "the check-in weight is logged as a weigh-in");
+  const { rows } = await pool.query(`SELECT status, count(*)::int AS n FROM tracking.generated_programs WHERE user_id = $1 GROUP BY status ORDER BY status`, [jay]);
+  assert.deepEqual(rows, [{ status: "ACTIVE", n: 1 }, { status: "ARCHIVED", n: 2 }]);
+});
+
+test("resume after a break: carry on at the week reached, end date moves, restart clears breaks", async () => {
+  // The cycle began 30 days ago; the user reached week 3, then stopped 14 days ago.
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2::date, end_date = $3::date WHERE user_id = $1 AND status = 'ACTIVE'`,
+    [jay, addDaysIso(today, -30), addDaysIso(today, 11)]);
+  const R = `mutation($w:Int!,$p:String!,$d:String!){ resumePlan(week:$w,pausedFrom:$p,date:$d){ startDate endDate pauses{ pausedFrom resumedOn resumeWeek } } }`;
+  const badWeek = await gql(R, { w: 7, p: addDaysIso(today, -14), d: today }, jay);
+  assert.equal(badWeek.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  const beforeStart = await gql(R, { w: 3, p: addDaysIso(today, -40), d: today }, jay);
+  assert.equal(beforeStart.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  const notToday = await gql(R, { w: 3, p: addDaysIso(today, -14), d: addDaysIso(today, -5) }, jay);
+  assert.equal(notToday.errors?.[0].extensions.code, "BAD_USER_INPUT");
+
+  const d = await ok(R, { w: 3, p: addDaysIso(today, -14), d: today }, jay);
+  assert.equal(d.resumePlan.startDate, addDaysIso(today, -30), "the cycle keeps its start");
+  assert.equal(d.resumePlan.endDate, addDaysIso(today, 27), "weeks 3 to 6 run in full from today");
+  assert.deepEqual(d.resumePlan.pauses, [{ pausedFrom: addDaysIso(today, -14), resumedOn: today, resumeWeek: 3 }]);
+  const overlap = await gql(R, { w: 3, p: addDaysIso(today, -20), d: today }, jay);
+  assert.equal(overlap.errors?.[0].extensions.code, "BAD_USER_INPUT", "a new break can't start before the last resume");
+
+  const restart = await ok(`mutation($d:String!){ setStartDate(date:$d){ startDate endDate pauses{ resumedOn } } }`, { d: today }, jay);
+  assert.equal(restart.setStartDate.endDate, addDaysIso(today, 41));
+  assert.deepEqual(restart.setStartDate.pauses, [], "starting over at week 1 clears the breaks");
+});
+
+test("time zone: saved from the device, validated, and used for the user's today", async () => {
+  const bad = await gql(`mutation{ updateProfile(input:{ timeZone:"Mars/Olympus" }){ id } }`, {}, jay);
+  assert.equal(bad.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  // UTC+14: for most of the UTC day it is already tomorrow there.
+  const r = await ok(`mutation{ updateProfile(input:{ timeZone:"Pacific/Kiritimati" }){ timeZone } }`, {}, jay);
+  assert.equal(r.updateProfile.timeZone, "Pacific/Kiritimati");
+  const localToday = localDateIn("Pacific/Kiritimati");
+  const far = await ok(`mutation($d:String!){ setStartDate(date:$d){ startDate } }`, { d: addDaysIso(localToday, 28) }, jay);
+  assert.equal(far.setStartDate.startDate, addDaysIso(localToday, 28), "4 weeks out is measured from the user's today");
+  const me = await ok(`{ me { timeZone } }`, {}, jay);
+  assert.equal(me.me.timeZone, "Pacific/Kiritimati");
+  await ok(`mutation{ updateProfile(input:{ timeZone:"UTC" }){ id } }`, {}, jay);
+});
+
 test("an email already owned by another account is rejected cleanly", async () => {
   const other = await newUser("Someone Else");
   const r = await gql(ONBOARD, { i: { email: "JAY@example.com", screening: screeningClear, training, diet, startDate: today } }, other);
@@ -233,6 +300,70 @@ test("an email already owned by another account is rejected cleanly", async () =
   assert.match(r.errors?.[0].message, /already has a TrackFit account/);
   const { rows } = await pool.query(`SELECT count(*)::int AS n FROM tracking.generated_programs WHERE user_id = $1`, [other]);
   assert.equal(rows[0].n, 0, "nothing is saved");
+});
+
+test("progress board: one scored record per day, goal pace, lifts and muscles", async () => {
+  const ama = await newUser("Ama");
+  await ok(`mutation{ updateProfile(input:{ timeZone:"UTC" }){ id } }`, {}, ama);
+  const onboard = await ok(ONBOARD, { i: { screening: screeningClear, training, diet, startDate: today } }, ama);
+  const plan = onboard.completeOnboarding.plan;
+  const todays = plan.sessions.find((s: any) => s.weekday === (new Date().getUTCDay() + 6) % 7);
+  const s = todays ?? plan.sessions[0];
+  await ok(`mutation($i:LogWorkoutSessionInput!){ logWorkoutSession(input:$i){ id } }`, {
+    i: { templateId: s.templateId, durationMinutes: 50, sets: [
+      { exerciseId: s.exercises[0].exerciseId, setNumber: 1, reps: 8, weightKg: 40 },
+      { exerciseId: s.exercises[0].exerciseId, setNumber: 2, reps: 8, weightKg: 45 },
+    ] },
+  }, ama);
+  await ok(`mutation{ logWeight(input:{ weightKg: 80.6 }){ id } }`, {}, ama);
+  await ok(`mutation($d:String!){ setMealEaten(date:$d, slotIndex:0, eaten:true){ date } }`, { d: today }, ama);
+  await ok(`mutation($i:LogActivityInput!){ logActivity(input:$i){ id } }`, { i: { performedOn: today, activityType: "WALK", durationMinutes: 15 } }, ama);
+
+  const B = `query($f:String,$t:String){ progressBoard(from:$f,to:$t){ from to today timeZone
+    days{ date cycleNumber future paused planned training{ sessions sets plannedSets volumeKg minutes prs hours } movement{ minutes kinds }
+      nutrition{ slots eaten kcalEaten kcalTarget meals{ status } } body{ weightKg avg7Kg expectedKg } score{ total training nutrition movement body } markers }
+    cycles{ cycleNumber startDate endDate sessionWeekdays kcalTarget startKg }
+    lifts{ name weeks{ weekStart e1rmKg } } muscles{ muscle sets }
+    goal{ goal targetKg currentKg attainment weights{ training nutrition movement body } } } }`;
+  const b = (await ok(B, {}, ama)).progressBoard;
+  assert.equal(b.today, today);
+  assert.equal(b.timeZone, "UTC");
+  assert.equal(b.cycles.length, 1);
+  assert.equal(b.cycles[0].endDate, addDaysIso(today, 41));
+  assert.equal(b.to, addDaysIso(today, 41), "defaults to the end of the active cycle");
+  assert.equal(b.days.length, 1 + (Date.parse(b.to) - Date.parse(b.from)) / 86_400_000);
+  assert.deepEqual(b.goal.weights, { training: 35, nutrition: 35, movement: 20, body: 10 }, "fat-loss weights");
+
+  const d = b.days.find((x: any) => x.date === today);
+  assert.equal(d.cycleNumber, 1);
+  assert.equal(d.training.sessions, 1);
+  assert.equal(d.training.sets, 2);
+  assert.equal(d.training.volumeKg, 680);
+  assert.equal(d.movement.minutes, 15);
+  assert.equal(d.nutrition.eaten, 1);
+  assert.equal(d.nutrition.slots, 3);
+  assert.equal(d.nutrition.meals[0].status, "EATEN");
+  assert.equal(d.body.weightKg, 80.6);
+  assert.ok(d.markers.includes("WEIGH_IN") && d.markers.includes("CYCLE_START"));
+  assert.ok(d.score.total > 0 && d.score.total < 100);
+  assert.equal(d.score.movement, 10, "15 of 30 minutes = half of 20 points");
+  const later = b.days.find((x: any) => x.date === addDaysIso(today, 3));
+  assert.equal(later.future, true);
+  assert.equal(later.score, null);
+  assert.equal(later.nutrition, null);
+  const before = b.days.find((x: any) => x.date < today);
+  if (before) assert.equal(before.cycleNumber, null, "the week's days before the start aren't in the cycle");
+
+  assert.equal(b.lifts.length, 1);
+  assert.equal(b.lifts[0].weeks[0].e1rmKg, 57, "45 x (1 + 8/30)");
+  assert.equal(b.muscles.reduce((a: number, m: any) => a + m.sets, 0), 2);
+
+  const narrow = (await ok(B, { f: today, t: today }, ama)).progressBoard;
+  assert.equal(narrow.days.length, 1);
+  const bad = await gql(B, { f: today, t: addDaysIso(today, -1) }, ama);
+  assert.equal(bad.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  const none = await gql(B, {}, await newUser("No Plan"));
+  assert.equal(none.errors?.[0].extensions.code, "NOT_FOUND");
 });
 
 test("everything requires sign-in except previewPlan", async () => {

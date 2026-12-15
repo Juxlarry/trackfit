@@ -26,8 +26,8 @@ export async function insertWeightEntry(params: {
   weightKg: number;
   bodyFatPercent?: number | null;
   recordedAt?: Date;
-}): Promise<WeightEntryRow> {
-  const { rows } = await pool.query(
+}, db: PoolClient | typeof pool = pool): Promise<WeightEntryRow> {
+  const { rows } = await db.query(
     `INSERT INTO tracking.weight_entries (user_id, weight_kg, body_fat_percent, recorded_at)
      VALUES ($1, $2, $3, COALESCE($4, now()))
      RETURNING *`,
@@ -261,12 +261,15 @@ export async function listWorkoutHistory(
 }
 
 /** Sessions whose start falls on [fromIso, toIso] (inclusive, UTC dates). */
-export async function listWorkoutSessionsBetween(userId: string, fromIso: string, toIso: string): Promise<WorkoutSessionRow[]> {
+/** Sessions on local dates from..to (inclusive), with days bounded in the user's time zone (database zone if unknown). */
+export async function listWorkoutSessionsBetween(userId: string, fromIso: string, toIso: string, timeZone: string | null = null): Promise<WorkoutSessionRow[]> {
   const { rows } = await pool.query(
     `SELECT * FROM tracking.workout_sessions
-     WHERE user_id = $1 AND started_at >= $2::date AND started_at < ($3::date + 1)
+     WHERE user_id = $1
+       AND started_at >= ($2::date::timestamp AT TIME ZONE COALESCE($4, current_setting('TimeZone')))
+       AND started_at < (($3::date + 1)::timestamp AT TIME ZONE COALESCE($4, current_setting('TimeZone')))
      ORDER BY started_at`,
-    [userId, fromIso, toIso],
+    [userId, fromIso, toIso, timeZone],
   );
   return rows.map(mapSession);
 }

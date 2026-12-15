@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { ArrowRight, Check, Flame, Info, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { daysBetween, returnLoadFactor, returningLoadKg } from "@engine";
 import { LAST_SETS, LOG_PLANNED_SESSION } from "../graphql/operations";
 import type { PlannedExerciseDto } from "../graphql/types";
 import { usePlan, useUnits } from "../hooks/usePlan";
@@ -10,7 +11,7 @@ import { Sheet } from "../components/ui/Sheet";
 import { useToast } from "../components/ui/Toast";
 import { localToday, mmss, noonOn } from "../lib/dates";
 import { useSheets } from "./AppSheets";
-import { REFETCH_LOGS, sessionOn } from "./planUtil";
+import { REFETCH_LOGS, awayText, localDateOf, sessionOn } from "./planUtil";
 
 interface Row { kg: string; reps: string; done: boolean }
 interface Hist { id: string; startedAt: string; sets: { setNumber: number; reps: number; weightKg: number; exercise: { id: string } }[] }
@@ -51,13 +52,22 @@ export function SessionPage() {
   }, [rest, toast]);
   useEffect(() => { document.documentElement.style.overflow = "hidden"; return () => { document.documentElement.style.overflow = ""; }; }, []);
 
-  // Last time: the most recent logged set with the same exercise and set number.
+  // Last time: the most recent logged set with the same exercise and set number, and how long ago it was.
   const last = useMemo(() => {
-    const m = new Map<string, { weightKg: number; reps: number }>();
+    const m = new Map<string, { weightKg: number; reps: number; daysAgo: number }>();
     const hist = [...(histQ.data?.workoutHistory ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    for (const h of hist) for (const s of h.sets) { const k = `${s.exercise.id}:${s.setNumber}`; if (!m.has(k)) m.set(k, s); }
+    for (const h of hist) {
+      const daysAgo = Math.max(0, daysBetween(localDateOf(h.startedAt), date));
+      for (const s of h.sets) { const k = `${s.exercise.id}:${s.setNumber}`; if (!m.has(k)) m.set(k, { weightKg: s.weightKg, reps: s.reps, daysAgo }); }
+    }
     return m;
-  }, [histQ.data]);
+  }, [histQ.data, date]);
+  /** Days since the last logged workout of any kind, when that's long enough to ease weights back. */
+  const easedAfter = useMemo(() => {
+    const latest = (histQ.data?.workoutHistory ?? []).map((h) => localDateOf(h.startedAt)).filter((d) => d < date).sort().at(-1);
+    const days = latest ? daysBetween(latest, date) : 0;
+    return returnLoadFactor(days) < 1 ? days : null;
+  }, [histQ.data, date]);
 
   if (!session) return <Navigate to="/train" replace />;
 
@@ -66,7 +76,8 @@ export function SessionPage() {
   const suggested = (e: PlannedExerciseDto) => (e.suggestedLoadKg != null ? units.toDisplay(e.suggestedLoadKg) : null);
   const placeholderKg = (e: PlannedExerciseDto, si: number) => {
     const l = e.exerciseId ? last.get(`${e.exerciseId}:${si + 1}`) : undefined;
-    if (l && l.weightKg > 0) return String(units.toDisplay(l.weightKg));
+    // After 3+ weeks away, start below last time's load (see returningLoadKg).
+    if (l && l.weightKg > 0) return String(units.toDisplay(returningLoadKg(l.weightKg, l.daysAgo)));
     const s = suggested(e);
     return s != null ? String(Math.round(s)) : "BW";
   };
@@ -127,6 +138,9 @@ export function SessionPage() {
               ))}
             </div>
           </section>
+        )}
+        {easedAfter != null && (
+          <p className="hintline"><Sparkles />It's been {awayText(easedAfter)} since your last workout, so weights start at about {Math.round(returnLoadFactor(easedAfter) * 100)}% of last time. Build back up over the next 2 weeks.</p>
         )}
         {session.exercises.map((e, ei) => {
           const timed = /s$/.test(e.reps);

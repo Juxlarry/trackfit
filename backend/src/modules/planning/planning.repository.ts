@@ -84,6 +84,14 @@ export async function getIntake(userId: string, db: Db = pool): Promise<IntakeRo
   };
 }
 
+/** Check-in answers that carry into the next cycle. */
+export async function updateIntakeForCheckIn(db: Db, userId: string, a: { weightKg: number; targetWeightKg: number | null; daysPerWeek: number }) {
+  await db.query(
+    `UPDATE identity.intake_profiles SET weight_kg = $2, target_weight_kg = $3, days_per_week = $4, updated_at = now() WHERE user_id = $1`,
+    [userId, a.weightKg, a.targetWeightKg, a.daysPerWeek],
+  );
+}
+
 export async function setReminderTime(userId: string, time: string | null) {
   await pool.query(`UPDATE identity.intake_profiles SET reminder_time = $2, updated_at = now() WHERE user_id = $1`, [userId, time]);
 }
@@ -173,6 +181,29 @@ export async function updateProgramSchedule(db: Db, programId: string, fields: {
      WHERE id = $1`,
     [programId, fields.daysPerWeek ?? null, fields.splitLabel ?? null, fields.startDate ?? null, fields.endDate ?? null],
   );
+}
+
+export interface PauseRow { pausedFrom: string; resumedOn: string; resumeWeek: number }
+
+export async function listPauses(programId: string, db: Db = pool): Promise<PauseRow[]> {
+  const { rows } = await db.query(
+    `SELECT to_char(paused_from,'YYYY-MM-DD') AS paused_from, to_char(resumed_on,'YYYY-MM-DD') AS resumed_on, resume_week
+     FROM tracking.program_pauses WHERE program_id = $1 ORDER BY resumed_on, created_at`,
+    [programId],
+  );
+  return rows.map((r) => ({ pausedFrom: r.paused_from, resumedOn: r.resumed_on, resumeWeek: r.resume_week }));
+}
+
+export async function insertPause(db: Db, programId: string, p: PauseRow) {
+  await db.query(
+    `INSERT INTO tracking.program_pauses (program_id, paused_from, resumed_on, resume_week) VALUES ($1, $2, $3, $4)`,
+    [programId, p.pausedFrom, p.resumedOn, p.resumeWeek],
+  );
+}
+
+/** A restart from week 1 wipes the cycle's breaks: its timeline starts again. */
+export async function deletePauses(db: Db, programId: string) {
+  await db.query(`DELETE FROM tracking.program_pauses WHERE program_id = $1`, [programId]);
 }
 
 export async function deactivateProgramTemplates(db: Db, programId: string) {

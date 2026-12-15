@@ -6,6 +6,8 @@ import { planningTypeDefs } from "../modules/planning/planning.schema.js";
 import { planningResolvers } from "../modules/planning/planning.resolvers.js";
 import { nutritionTypeDefs } from "../modules/nutrition/nutrition.schema.js";
 import { nutritionResolvers } from "../modules/nutrition/nutrition.resolvers.js";
+import { progressTypeDefs } from "../modules/progress/progress.schema.js";
+import { progressResolvers } from "../modules/progress/progress.resolvers.js";
 
 /**
  * Schema composition: Identity defines the base Query/Mutation types,
@@ -14,7 +16,7 @@ import { nutritionResolvers } from "../modules/nutrition/nutrition.resolvers.js"
  * built, they plug in here the same way Tracking does. MVP 2 adds Planning
  * (onboarding orchestration, architecture.md §3.1) and Nutrition.
  */
-export const typeDefs = [identityTypeDefs, trackingTypeDefs, planningTypeDefs, nutritionTypeDefs];
+export const typeDefs = [identityTypeDefs, trackingTypeDefs, planningTypeDefs, nutritionTypeDefs, progressTypeDefs];
 
 function mergeResolvers(...maps: Record<string, any>[]) {
   const merged: Record<string, any> = {};
@@ -26,4 +28,4 @@ function mergeResolvers(...maps: Record<string, any>[]) {
   return merged;
 }
 
-export const resolvers = mergeResolvers(identityResolvers, trackingResolvers, planningResolvers, nutritionResolvers);
+export const resolvers = mergeResolvers(identityResolvers, trackingResolvers, planningResolvers, nutritionResolvers, progressResolvers);

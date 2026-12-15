@@ -35,6 +35,8 @@ export interface ActivePlanDto {
   sessions: PlannedSessionDto[];
   restDays: { weekday: number; suggestion: string }[];
   adaptations: Adaptation[];
+  /** Breaks in this cycle, oldest first. */
+  pauses: { pausedFrom: string; resumedOn: string; resumeWeek: number }[];
   profile: {
     goal: string;
     targetWeightKg: number | null;
@@ -62,6 +64,7 @@ export interface MeDto {
   displayName: string;
   email: string | null;
   units: "METRIC" | "IMPERIAL";
+  timeZone: string | null;
 }
 
 export interface MyPlanData {

@@ -1,5 +1,7 @@
 import type { GraphQLContext } from "../../shared/auth/context.js";
 import { requireUser } from "../../shared/auth/context.js";
+import { badInput } from "../../shared/errors.js";
+import { isValidTimeZone } from "../planning/engine/index.js";
 import { createUser, updateUserProfile, type UnitsPreference } from "./identity.repository.js";
 
 const DEV_AUTH_BYPASS = process.env.DEV_AUTH_BYPASS === "true";
@@ -20,11 +22,15 @@ export const identityResolvers = {
     },
     updateProfile: async (
       _parent: unknown,
-      args: { input: { displayName?: string; units?: UnitsPreference } },
+      args: { input: { displayName?: string; units?: UnitsPreference; timeZone?: string | null } },
       context: GraphQLContext,
     ) => {
       const user = requireUser(context);
-      return updateUserProfile(user.id, args.input);
+      const { timeZone, ...rest } = args.input;
+      if (timeZone != null && !isValidTimeZone(timeZone)) {
+        throw badInput("That isn't a time zone we recognise.", [{ field: "timeZone", message: "Use an IANA name like Africa/Accra." }]);
+      }
+      return updateUserProfile(user.id, { ...rest, timeZone: timeZone ?? undefined });
     },
   },
   User: {
