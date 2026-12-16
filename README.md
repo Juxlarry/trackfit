@@ -155,7 +155,7 @@ All free tiers, no card on file:
    cd backend
    DATABASE_URL="<neon connection string>" npm run db:migrate
    ```
-   Run this again whenever a new `sql/*.sql` file lands. Render doesn't run migrations.
+   After that, Render applies any new `sql/*.sql` file at the end of each API build, so you don't need to run it by hand.
 3. **Render.** New > Blueprint > this GitHub repo. It reads `render.yaml` and asks for `DATABASE_URL`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (from the service-account JSON) and `APP_URL` (the web address from step 4). Every push to `main` that touches `backend/` redeploys. The free plan sleeps after 15 idle minutes, so the first request after a break takes up to a minute.
 4. **Firebase Hosting.** Create `web/.env.production.local` (git-ignored):
    ```bash
@@ -213,7 +213,7 @@ rewrite.
 
 The repo lives at [github.com/Juxlarry/trackfit](https://github.com/Juxlarry/trackfit). `main` is what's deployed:
 
-- **API**: Render redeploys on every push to `main` that touches `backend/`. New `backend/sql/*.sql` files still need `npm run db:migrate` against Neon *before* pushing.
+- **API**: Render redeploys on every push to `main` that touches `backend/`. New `backend/sql/*.sql` files are applied by the build (`npm run db:migrate`) before the new version goes live.
 - **Web**: not deployed from GitHub. Build and run `firebase deploy` from `web/` (step 4 above).
 - **CI**: `.github/workflows/ci.yml` type-checks and tests both apps on every push and pull request.
 

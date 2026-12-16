@@ -1,14 +1,16 @@
 # Render blueprint for the TrackFit API (free web service).
 # Render > New > Blueprint > pick this repo. Values marked sync: false are
 # asked for once in the dashboard and never stored in git.
-# Database migrations are run by hand (npm run db:migrate), not on deploy.
+# Database migrations (backend/sql/*.sql) run at the end of every build. If one
+# fails, the build fails and the previous version keeps serving. (Render's
+# preDeployCommand would be the natural home, but it isn't on the free plan.)
 services:
   - type: web
     name: trackfit-api
     runtime: node
     plan: free
     rootDir: backend
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci && npm run build && npm run db:migrate
     startCommand: npm start
     autoDeploy: true
     # Web-only changes don't redeploy the API.
