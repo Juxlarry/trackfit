@@ -1,6 +1,6 @@
 import { isMainLift } from "./catalog.js";
 import {
-  addDaysIso, buildWeek, computeTargets, dayRange, daysBetween, healthyMinWeightKg, weeklyRateKg, weightChangeText, weightText,
+  addDaysIso, buildWeek, computeTargets, dayRange, healthyMinWeightKg, weeklyRateKg, weightChangeText, weightText,
 } from "./engine.js";
 import type { BuildOptions, Targets, TrainingInput, Units, WeekPlan } from "./types.js";
 
@@ -75,8 +75,17 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const between = (d: string, from: string, to: string) => d >= from && d <= to;
 
-export function checkinOpen(startDate: string, today: string): boolean {
-  return daysBetween(startDate, today) >= CHECKIN_OPENS_DAY;
+/**
+ * The day the check-in opens: day CHECKIN_OPENS_DAY of an unbroken cycle. It
+ * counts back from the cycle's last day, so a break (which moves endDate)
+ * moves it too.
+ */
+export function checkinOpensOn(startDate: string, endDate: string = addDaysIso(startDate, 41)): string {
+  return addDaysIso(endDate, CHECKIN_OPENS_DAY - 41);
+}
+
+export function checkinOpen(startDate: string, today: string, endDate?: string): boolean {
+  return today >= checkinOpensOn(startDate, endDate);
 }
 
 export function cycleResults(c: CycleInput, currentDays: number, onboardingDays: number): CycleResults {

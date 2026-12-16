@@ -3,7 +3,7 @@ import { requireUser } from "../../shared/auth/context.js";
 import type { DietInput, TrainingBasics, TrainingDetails, TrainingInput } from "./engine/index.js";
 import {
   completeFuelSetup, completeOnboarding, completeQuickOnboarding, exerciseSwapChoices, fineTuneTraining, getActivePlan, previewPlan,
-  resetPlanExercise, swapPlanExercise, resetWeekSchedule, setStartDate, setTrainingDays, setWorkoutReminder, swapSessionDays,
+  resetPlanExercise, swapPlanExercise, resetWeekSchedule, resumePlan, setStartDate, setTrainingDays, setWorkoutReminder, swapSessionDays,
   type ActivePlan, type OnboardingSubmission,
 } from "./planning.service.js";
 import { completeCheckin, getCheckin, previewNextCycle } from "./checkin.service.js";
@@ -166,6 +166,8 @@ export const planningResolvers = {
       presentPlan(await setTrainingDays(requireUser(ctx).id, args.days)),
     setStartDate: async (_p: unknown, args: { date: string }, ctx: GraphQLContext) =>
       presentPlan(await setStartDate(requireUser(ctx).id, args.date)),
+    resumePlan: async (_p: unknown, args: { week: number; pausedFrom: string; date: string }, ctx: GraphQLContext) =>
+      presentPlan(await resumePlan(requireUser(ctx).id, args)),
     swapSessionDays: async (_p: unknown, args: { dateA: string; dateB: string }, ctx: GraphQLContext) =>
       presentPlan(await swapSessionDays(requireUser(ctx).id, args.dateA, args.dateB)),
     resetWeekSchedule: async (_p: unknown, args: { date: string }, ctx: GraphQLContext) =>

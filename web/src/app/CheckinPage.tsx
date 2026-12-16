@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client/react";
-import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, Repeat, Utensils } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, Play, Repeat, Utensils } from "lucide-react";
 import { addDaysIso, weekdayOf } from "@engine";
 import { COMPLETE_CHECKIN, CYCLE_CHECKIN, LOG_WEIGHT, MY_PLAN, PREVIEW_NEXT_CYCLE } from "../graphql/operations";
 import type { CheckinAnswers, CyclePreviewDto, CycleCheckinDto, EatingAdherence, GoalChoice, WorkoutFeel } from "../graphql/types";
@@ -84,6 +84,9 @@ function Flow({ c, today, onWeighed }: { c: CycleCheckinDto; today: string; onWe
       <ViewHead kicker={`Cycle ${c.cycleNumber} check-in · ${STEPS.indexOf(step) + 1} of ${STEPS.length}`} title={titles[step]} />
       <div className="acol" style={{ maxWidth: 680 }}>
         {step === "results" && <Results c={c} onWeighed={onWeighed} />}
+        {step === "results" && (
+          <Link className="linkbtn" to={`/progress/board?v=cycle&cy=${c.cycleNumber}&replay=1&from=checkin`}><Play />Watch your 6 weeks</Link>
+        )}
         {step === "feel" && (
           <section className="card fadein">
             <p className="help" style={{ marginTop: 0 }}>Think about weeks 5 and 6.</p>

@@ -32,6 +32,14 @@ export function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((parseIsoDate(toIso).getTime() - parseIsoDate(fromIso).getTime()) / DAY_MS);
 }
 
+/** The calendar date (YYYY-MM-DD) in a time zone. No zone falls back to UTC. */
+export function localDateIn(timeZone: string | null | undefined, at: Date = new Date()): string {
+  if (!timeZone) return toIsoDate(at);
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
+  const get = (t: string) => parts.find((p) => p.type === t)!.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
 // ── Safety ────────────────────────────────────────────────────────────
 
 /** spec §4.8.1: any "yes" stops auto-generation. */

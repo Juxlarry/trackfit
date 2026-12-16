@@ -9,6 +9,8 @@ export interface UserRow {
   phoneNumber: string | null;
   email: string | null;
   units: UnitsPreference;
+  /** IANA time zone from the user's device; null until first reported. */
+  timeZone: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -21,6 +23,7 @@ function mapRow(row: any): UserRow {
     phoneNumber: row.phone_number,
     email: row.email,
     units: row.units,
+    timeZone: row.time_zone ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -55,16 +58,17 @@ export async function createUser(params: {
 
 export async function updateUserProfile(
   id: string,
-  updates: { displayName?: string; units?: UnitsPreference },
+  updates: { displayName?: string; units?: UnitsPreference; timeZone?: string },
 ): Promise<UserRow> {
   const { rows } = await pool.query(
     `UPDATE identity.users
      SET display_name = COALESCE($2, display_name),
          units = COALESCE($3, units),
+         time_zone = COALESCE($4, time_zone),
          updated_at = now()
      WHERE id = $1
      RETURNING *`,
-    [id, updates.displayName ?? null, updates.units ?? null],
+    [id, updates.displayName ?? null, updates.units ?? null, updates.timeZone ?? null],
   );
   return mapRow(rows[0]);
 }

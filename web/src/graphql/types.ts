@@ -60,6 +60,8 @@ export interface ActivePlanDto {
   adaptations: Adaptation[];
   /** Day swaps per week (weekStart = Monday), in the order made. */
   scheduleSwaps: { weekStart: string; dayA: number; dayB: number }[];
+  /** Breaks in this cycle, oldest first. */
+  pauses: { pausedFrom: string; resumedOn: string; resumeWeek: number }[];
   profile: {
     goal: string;
     targetWeightKg: number | null;
@@ -89,6 +91,8 @@ export interface MeDto {
   displayName: string;
   email: string | null;
   units: "METRIC" | "IMPERIAL";
+  /** IANA time zone the server has for this user. */
+  timeZone: string | null;
   /** OWNER or ADMIN for the console. */
   appRole: AppRole | null;
   /** Whether Clubs appears in the menu. */

@@ -66,6 +66,8 @@ export type ReminderPrefs = ReminderPrefsRow;
 export const DEFAULT_PREFS: ReminderPrefs = { weighIn: true, progressPhotos: true, missedSession: true, clubChallenges: true, weighInTime: "07:30" };
 /** When the weigh-in (and photo-slot) reminder goes out. */
 const weighMinutes = (p: ReminderPrefs) => (p.weighIn ? toMinutes(p.weighInTime) : MORNING_MINUTES);
+/** Day of an unbroken 42-day cycle, counted back from its last day (day 41). */
+const checkinDay = (endDate: string, date: string) => 41 + daysBetween(endDate, date);
 const weighDay = (day: number) => day >= WEIGH_IN_FIRST_DAY && day <= WEIGH_IN_LAST_DAY;
 
 export interface ReminderPlan {
@@ -89,6 +91,8 @@ export function dueReminders(plan: ReminderPlan, now: LocalNow, facts: ReminderF
   const due: DueReminder[] = [];
   const inPlan = (iso: string) => iso >= plan.startDate && iso <= plan.endDate;
   const day = daysBetween(plan.startDate, now.date);
+  // Check-in days count back from endDate, which a break moves.
+  const ckDay = checkinDay(plan.endDate, now.date);
 
   if (plan.reminderTime && inPlan(now.date) && inWindow(now.minutes, toMinutes(plan.reminderTime)) && !facts.loggedToday) {
     const s = sessionOn(plan, now.date);
@@ -132,10 +136,10 @@ export function dueReminders(plan: ReminderPlan, now: LocalNow, facts: ReminderF
     }
   }
 
-  if (inWindow(now.minutes, MORNING_MINUTES) && CHECKIN_DAYS.includes(day)) {
+  if (inWindow(now.minutes, MORNING_MINUTES) && CHECKIN_DAYS.includes(ckDay)) {
     due.push({
       kind: "CHECKIN_READY",
-      msg: day < 42
+      msg: ckDay < 42
         ? { title: "Your week-6 check-in is open", body: "Two minutes, three questions, then your next cycle is built from your results.", url: "/checkin", tag: "checkin" }
         : { title: "Your cycle is done. Check in to start the next one", body: "See what 6 weeks did, then get a plan built from it. Two minutes.", url: "/checkin", tag: "checkin" },
     });
@@ -159,7 +163,7 @@ function maybeDue(c: ReminderCandidate, now: LocalNow): boolean {
   const day = daysBetween(c.startDate, now.date);
   if (inWindow(now.minutes, EVE_MINUTES) && day < 7) return true;
   if (inWindow(now.minutes, weighMinutes(c.prefs)) && ((c.prefs.weighIn && weighDay(day)) || (c.prefs.progressPhotos && PHOTO_DAYS[day]))) return true;
-  if (inWindow(now.minutes, MORNING_MINUTES) && CHECKIN_DAYS.includes(day)) return true;
+  if (inWindow(now.minutes, MORNING_MINUTES) && CHECKIN_DAYS.includes(checkinDay(c.endDate, now.date))) return true;
   if (inWindow(now.minutes, MISSED_MINUTES) && c.prefs.missedSession && day >= 1 && now.date <= addDaysIso(c.endDate, 1)) return true;
   return !!c.reminderTime && inWindow(now.minutes, toMinutes(c.reminderTime)) && now.date >= c.startDate && now.date <= c.endDate;
 }

@@ -8,13 +8,13 @@ import {
   restSuggestion, suggestLoadKg, swapIssue, swappedOrder, toIsoDate, validateDiet, validateIntake, validateTraining, weekTypes, weekdayOf,
   PLACEHOLDER_DIET, quickTraining, progressionOffer, type ProgressionOffer, exerciseSwapOptions, swapFilters, type SwapFilter,
   type DaySwap, type DietInput, type FuelLifestyle, type GeneratedPlan, type HealthScreening, type IntakeSection, type TrainingBasics,
-  type TrainingDetails, type TrainingInput,
+  type TrainingDetails, type TrainingInput, CYCLE_WEEKS, latestPause, resumedEndDate,
 } from "./engine/index.js";
 import {
-  archiveActiveProgram, deactivateProgramTemplates, deleteScheduleSwaps, getActiveProgram, getIntake, insertGeneratedTemplates,
+  archiveActiveProgram, deactivateProgramTemplates, deletePauses, deleteScheduleSwaps, insertPause, listPauses, getActiveProgram, getIntake, insertGeneratedTemplates,
   insertProgram, insertScheduleSwap, emailTakenByOther, listActiveSessions, listScheduleSwaps, lockProgram, markOnboarded,
   exerciseIdsByName, exerciseLogHistory, userUnits, resetTemplateExercise, saveFuelLifestyle, saveTrainingDetails, swapTemplateExercise, setReminderTime, templateLoggedNear, updateProgramSchedule, upsertHealthScreening, upsertIntake,
-  type IntakeExtras, type ScheduleSwapRow, type StoredSession,
+  type IntakeExtras, type PauseRow, type ScheduleSwapRow, type StoredSession,
 } from "./planning.repository.js";
 import {
   archiveActiveNutritionPlan, getActiveNutritionPlan, getDietaryProfile, insertNutritionPlan,
@@ -193,6 +193,8 @@ export interface ActivePlan {
   adaptations: ReturnType<typeof adaptations>;
   /** Day swaps the user made, per week, in order. The plan's week (sessions) is unchanged by them. */
   scheduleSwaps: ScheduleSwapRow[];
+  /** Breaks in this cycle, oldest first (engine/cycle.ts). Days inside one aren't missed sessions. */
+  pauses: PauseRow[];
   /** diet is null until a quick start user sets up Fuel. */
   profile: TrainingInput & { reminderTime: string | null; diet: DietInput | null };
   onboardingPath: "FULL" | "QUICK";
@@ -203,8 +205,9 @@ export interface ActivePlan {
 export async function getActivePlan(userId: string): Promise<ActivePlan | null> {
   const program = await getActiveProgram(userId);
   if (!program) return null;
-  const [intake, diet, nplan, sessions, scheduleSwaps] = await Promise.all([
+  const [intake, diet, nplan, sessions, scheduleSwaps, pauses] = await Promise.all([
     getIntake(userId), getDietaryProfile(userId), getActiveNutritionPlan(userId), listActiveSessions(program.id), listScheduleSwaps(program.id),
+    listPauses(program.id),
   ]);
   if (!intake || !nplan) throw notFound("Plan data is incomplete. Please redo onboarding.");
   const t = intake.training;
@@ -231,6 +234,7 @@ export async function getActivePlan(userId: string): Promise<ActivePlan | null> 
     restDays,
     adaptations: adaptations(t, diet, week),
     scheduleSwaps,
+    pauses,
     profile: { ...t, reminderTime: intake.reminderTime, diet },
     onboardingPath: intake.onboardingPath,
     pendingSections: intake.pendingSections,
@@ -341,7 +345,54 @@ export async function setStartDate(userId: string, startIso: string): Promise<Ac
   checkStartDate(startIso);
   const program = await getActiveProgram(userId);
   if (!program) throw notFound("No active plan.");
-  await updateProgramSchedule(pool, program.id, { startDate: startIso, endDate: addDaysIso(startIso, CYCLE_DAYS - 1) });
+  // Also "start over at week 1" after a break: the cycle's old breaks no longer apply.
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await deletePauses(client, program.id);
+    await updateProgramSchedule(client, program.id, { startDate: startIso, endDate: addDaysIso(startIso, CYCLE_DAYS - 1) });
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+  return (await getActivePlan(userId))!;
+}
+
+/**
+ * Back from a break: carry on at `week` from `date` (today). The break runs
+ * from `pausedFrom` (the day after the last workout) to `date`, and endDate
+ * moves so weeks `week`..6 still run in full (engine/cycle.ts).
+ */
+export async function resumePlan(userId: string, a: { week: number; pausedFrom: string; date: string }): Promise<ActivePlan> {
+  assertIsoDate(a.date, "date");
+  assertIsoDate(a.pausedFrom, "pausedFrom");
+  const program = await getActiveProgram(userId);
+  if (!program) throw notFound("No active plan.");
+  // Server "today" is UTC; allow a day either side for the user's time zone.
+  const t = todayIso();
+  if (a.date < addDaysIso(t, -1) || a.date > addDaysIso(t, 1)) throw badInput("Resume from today.", [{ field: "date", message: "Must be today." }]);
+  if (!Number.isInteger(a.week) || a.week < 1 || a.week > CYCLE_WEEKS) {
+    throw badInput(`Pick a week from 1 to ${CYCLE_WEEKS}.`, [{ field: "week", message: "Out of range." }]);
+  }
+  const floor = latestPause(await listPauses(program.id))?.resumedOn ?? program.startDate;
+  if (a.pausedFrom < floor || a.pausedFrom > a.date) {
+    throw badInput("The break has to fall inside this cycle.", [{ field: "pausedFrom", message: "Out of range." }]);
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await insertPause(client, program.id, { pausedFrom: a.pausedFrom, resumedOn: a.date, resumeWeek: a.week });
+    await updateProgramSchedule(client, program.id, { endDate: resumedEndDate(a.date, a.week) });
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
   return (await getActivePlan(userId))!;
 }
 

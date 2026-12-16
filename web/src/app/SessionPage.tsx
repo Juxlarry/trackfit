@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { ArrowRight, Check, Flame, Info, Pause, Plus, Repeat, Sparkles, Target, Trash2, TrendingDown, TrendingUp, Trophy, X } from "lucide-react";
+import { daysBetween, returnLoadFactor, returningLoadKg } from "@engine";
 import { LAST_SETS, LOG_PLANNED_SESSION } from "../graphql/operations";
 import type { PlannedExerciseDto, PlannedSessionDto, ProgressionOfferDto } from "../graphql/types";
 import { usePlan, useUnits } from "../hooks/usePlan";
@@ -15,7 +16,7 @@ import {
   type ActiveWorkout, type Ease, type OneOffSwap, type WorkoutRow,
 } from "../lib/activeWorkout";
 import { useSheets } from "./AppSheets";
-import { REFETCH_LOGS, sessionOn } from "./planUtil";
+import { REFETCH_LOGS, awayText, localDateOf, sessionOn } from "./planUtil";
 import { ShareCard } from "./clubs/ShareCard";
 import { ChallengeWorkoutSheet } from "./clubs/Challenges";
 import { useMyChallenges } from "./clubs/challengeHooks";
@@ -152,6 +153,12 @@ export function SessionPage() {
     for (const h of hist) for (const s of h.sets) { const k = `${s.exercise.id}:${s.setNumber}`; if (!m.has(k)) m.set(k, { ...s, startedAt: h.startedAt }); }
     return m;
   }, [histQ.data]);
+  /** Days since the last logged workout of any kind, when that's long enough to ease weights back (engine/cycle.ts). */
+  const easedAfter = useMemo(() => {
+    const latest = (histQ.data?.workoutHistory ?? []).map((h) => localDateOf(h.startedAt)).filter((d) => d < date).sort().at(-1);
+    const days = latest ? daysBetween(latest, date) : 0;
+    return returnLoadFactor(days) < 1 ? days : null;
+  }, [histQ.data, date]);
 
   // "Finish and save" from the "Still training?" bar.
   const finishAsked = params.get("finish") === "1";
@@ -190,7 +197,8 @@ export function SessionPage() {
     const l = e.exerciseId ? last.get(`${e.exerciseId}:${si + 1}`) : undefined;
     // New cycle: the check-in's weight until this exercise is logged in it.
     if (e.startLoadKg != null && !(l && l.startedAt.slice(0, 10) >= plan.startDate)) return String(units.toDisplay(e.startLoadKg));
-    if (l && l.weightKg > 0) return String(units.toDisplay(l.weightKg));
+    // After 3+ weeks away, start below last time's load (returningLoadKg).
+    if (l && l.weightKg > 0) return String(units.toDisplay(returningLoadKg(l.weightKg, Math.max(0, daysBetween(localDateOf(l.startedAt), date)))));
     const s = suggested(e);
     return s != null ? String(Math.round(s)) : "BW";
   };
@@ -286,6 +294,9 @@ export function SessionPage() {
               ))}
             </div>
           </section>
+        )}
+        {easedAfter != null && (
+          <p className="hintline"><Sparkles />It's been {awayText(easedAfter)} since your last workout, so weights start at about {Math.round(returnLoadFactor(easedAfter) * 100)}% of last time. Build back up over the next 2 weeks.</p>
         )}
         {exs.map((e, ei) => {
           const timed = /s$/.test(e.reps);

@@ -5,6 +5,7 @@ import {
   addAppAdmin, createUser, findUserByEmail, getAppRole, listAppStaff, removeAppAdmin, updateUserProfile, type AppStaffRow, type UnitsPreference,
 } from "./identity.repository.js";
 import { requireAppStaff } from "./identity.service.js";
+import { isValidTimeZone } from "../notifications/reminders.js";
 
 const DEV_AUTH_BYPASS = process.env.DEV_AUTH_BYPASS === "true";
 
@@ -28,11 +29,15 @@ export const identityResolvers = {
     },
     updateProfile: async (
       _parent: unknown,
-      args: { input: { displayName?: string; units?: UnitsPreference } },
+      args: { input: { displayName?: string; units?: UnitsPreference; timeZone?: string | null } },
       context: GraphQLContext,
     ) => {
       const user = requireUser(context);
-      return updateUserProfile(user.id, args.input);
+      const { timeZone, ...rest } = args.input;
+      if (timeZone != null && !isValidTimeZone(timeZone)) {
+        throw badInput("That isn't a time zone we recognise.", [{ field: "timeZone", message: "Use an IANA name like Africa/Accra." }]);
+      }
+      return updateUserProfile(user.id, { ...rest, timeZone: timeZone ?? undefined });
     },
     addAppAdmin: async (_parent: unknown, args: { email: string }, context: GraphQLContext) => {
       const { user } = await requireAppStaff(context, true);
