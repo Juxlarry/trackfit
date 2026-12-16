@@ -155,6 +155,13 @@ export const planningTypeDefs = /* GraphQL */ `
   "Sessions on weekdays dayA and dayB trade places for the week starting weekStart (a Monday)."
   type ScheduleSwap { weekStart: String! dayA: Int! dayB: Int! }
 
+  "A break in a cycle: no training from pausedFrom, picked up on resumedOn at resumeWeek."
+  type PlanPause {
+    pausedFrom: String!
+    resumedOn: String!
+    resumeWeek: Int!
+  }
+
   type MenuItem {
     slotIndex: Int!
     slot: MealSlot!
@@ -234,6 +241,8 @@ export const planningTypeDefs = /* GraphQL */ `
     adaptations: [Adaptation!]!
     "Day swaps per week, in the order made. Apply them to sessions' weekdays to get that week's schedule."
     scheduleSwaps: [ScheduleSwap!]!
+    "Breaks in this cycle, oldest first. Days inside one aren't missed sessions."
+    pauses: [PlanPause!]!
     profile: PlanProfile!
     onboardingPath: OnboardingPath!
     "Question blocks a quick start user still owes. FUEL must be answered before Fuel opens."
@@ -426,7 +435,10 @@ export const planningTypeDefs = /* GraphQL */ `
     fineTuneTraining(input: TrainingDetailsInput!): ActivePlan!
     "±1 day rule: anywhere in dayRange."
     setTrainingDays(days: Int!): ActivePlan!
+    "Moves the start date. Also 'start over at week 1' after a break: clears the cycle's breaks."
     setStartDate(date: String!): ActivePlan!
+    "Back from a break: carry on at the given week from date (today). pausedFrom is the day after the last workout."
+    resumePlan(week: Int!, pausedFrom: String!, date: String!): ActivePlan!
     "Swap the sessions on two training days (YYYY-MM-DD) this week. Up to 2 swaps a week; the plan itself doesn't change."
     swapSessionDays(dateA: String!, dateB: String!): ActivePlan!
     "Undo this week's swaps for the week containing date."

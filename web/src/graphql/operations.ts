@@ -184,6 +184,7 @@ export const PLAN_FIELDS = gql`
     restDays { weekday suggestion }
     adaptations { icon text }
     scheduleSwaps { weekStart dayA dayB }
+    pauses { pausedFrom resumedOn resumeWeek }
     profile {
       goal targetWeightKg startWeightKg heightCm sessionMinutes sleepHours equipment experience warmup cardioLikes
       priorityMuscles lowPriorityMuscles reminderTime dietPattern allergies mealPattern fasting prep favouriteDishes
@@ -193,7 +194,7 @@ export const PLAN_FIELDS = gql`
 
 export const MY_PLAN = gql`
   query MyPlan {
-    me { id displayName email units appRole showClubs }
+    me { id displayName email units timeZone appRole showClubs }
     myPlan { ...PlanFields }
   }
   ${PLAN_FIELDS}
@@ -234,6 +235,17 @@ export const FINE_TUNE_TRAINING = gql`
 export const SET_TRAINING_DAYS = gql`
   mutation SetTrainingDays($days: Int!) { setTrainingDays(days: $days) { ...PlanFields } }
   ${PLAN_FIELDS}
+`;
+
+export const RESUME_PLAN = gql`
+  mutation ResumePlan($week: Int!, $pausedFrom: String!, $date: String!) {
+    resumePlan(week: $week, pausedFrom: $pausedFrom, date: $date) { ...PlanFields }
+  }
+  ${PLAN_FIELDS}
+`;
+
+export const UPDATE_TIME_ZONE = gql`
+  mutation UpdateTimeZone($timeZone: String!) { updateProfile(input: { timeZone: $timeZone }) { id timeZone } }
 `;
 
 export const SET_START_DATE = gql`

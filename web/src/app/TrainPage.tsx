@@ -17,7 +17,8 @@ import { SwapPicker } from "./ExerciseSwap";
 import { useResetSwap } from "./swapHooks";
 import { Sheet } from "../components/ui/Sheet";
 import { useActiveWorkout } from "../lib/activeWorkout";
-import { cycleWeek, isMoved, sessionOn, sessionsByDate, weekDates } from "./planUtil";
+import { isMoved, sessionOn, sessionsByDate, weekDates } from "./planUtil";
+import { useCycle } from "../hooks/useCycle";
 
 const PROG: [string, string][] = [
   ["Week 1", "Find your working weights. Stop each set with 2 to 3 reps left."], ["Week 2", "Same weights, add 1 to 2 reps per set."],
@@ -37,7 +38,7 @@ export function TrainPage() {
   const sessQ = useQuery<{ workoutSessionsBetween: SessionSummaryDto[] }>(SESSIONS_BETWEEN, { variables: { from: week[0], to: week[6] }, fetchPolicy: "cache-and-network" });
   const done = sessionsByDate(sessQ.data?.workoutSessionsBetween);
   const [setDays, { loading }] = useMutation(SET_TRAINING_DAYS, { refetchQueries: [{ query: MY_PLAN }], awaitRefetchQueries: true });
-  const cw = cycleWeek(plan, today);
+  const cw = useCycle(plan, today).week;
   const [swapFor, setSwapFor] = useState<{ templateId: string; exerciseId: string; name: string } | null>(null);
   const resetSwap = useResetSwap();
   const cycleSwaps = plan.sessions.reduce((n, s) => n + s.exercises.filter((e) => e.swappedFrom).length, 0);

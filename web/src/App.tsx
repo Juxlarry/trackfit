@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "./auth/AuthContext";
 import { usePlan } from "./hooks/usePlan";
+import { useTimeZoneSync } from "./hooks/useTimeZoneSync";
 import { AppLayout } from "./app/AppLayout";
 import { SignInPage } from "./pages/SignInPage";
 import { PulseLoader } from "./components/ui/PulseLoader";
@@ -17,6 +18,8 @@ const TrainPage = lazy(() => import("./app/TrainPage").then((m) => ({ default: m
 const FuelPage = lazy(() => import("./app/FuelPage").then((m) => ({ default: m.FuelPage })));
 const FineTunePage = lazy(() => import("./app/IntakeSection").then((m) => ({ default: m.FineTunePage })));
 const ProgressPage = lazy(() => import("./app/ProgressPage").then((m) => ({ default: m.ProgressPage })));
+// The 3D progress board (and three.js) loads only when opened.
+const BoardPage = lazy(() => import("./board/BoardPage"));
 const CheckinPage = lazy(() => import("./app/CheckinPage").then((m) => ({ default: m.CheckinPage })));
 const SessionPage = lazy(() => import("./app/SessionPage").then((m) => ({ default: m.SessionPage })));
 const JoinPage = lazy(() => import("./pages/JoinPage").then((m) => ({ default: m.JoinPage })));
@@ -52,6 +55,7 @@ function Legacy({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  useTimeZoneSync();
   return (
     <Suspense fallback={<PulseLoader full />}>
     <Routes>
@@ -68,6 +72,7 @@ export default function App() {
         <Route path="/fuel" element={<FuelPage />} />
         <Route path="/fine-tune" element={<FineTunePage />} />
         <Route path="/progress" element={<ProgressPage />} />
+        <Route path="/progress/board" element={<BoardPage />} />
         <Route path="/session/:templateId" element={<SessionPage />} />
         <Route path="/checkin" element={<CheckinPage />} />
         <Route path="/clubs" element={<ClubsPage />} />

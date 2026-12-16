@@ -2,7 +2,7 @@ import { pool } from "../../shared/db/pool.js";
 import { eventBus } from "../../shared/events/bus.js";
 import { assertIsoDate, badInput, notFound } from "../../shared/errors.js";
 import {
-  CHECKIN_OPENS_DAY, addDaysIso, checkinOpen, cycleResults, dayRange, daysBetween, planNextCycle, sessionOnDate, targetWeightIssue,
+  CHECKIN_OPENS_DAY, addDaysIso, checkinOpen, checkinOpensOn, isPaused, cycleResults, dayRange, daysBetween, planNextCycle, sessionOnDate, targetWeightIssue,
   type CheckinAnswers, type CycleResults, type NextCycle, type TrainingDetails, type Units,
 } from "./engine/index.js";
 import { eatingFromLog, type EatingLog } from "./engine/foods.js";
@@ -10,7 +10,7 @@ import { archiveActiveNutritionPlan, getActiveNutritionPlan, insertNutritionPlan
 import { eatenKcalByDay } from "../nutrition/nutrition.service.js";
 import {
   archiveActiveProgram, cycleLogs, getActiveProgram, getIntake, insertCheckin, insertGeneratedTemplates, insertProgram,
-  listActiveSessions, listScheduleSwaps, saveTrainingDetails, updateIntakeForCycle,
+  listActiveSessions, listPauses, listScheduleSwaps, saveTrainingDetails, updateIntakeForCycle,
 } from "./planning.repository.js";
 import { CYCLE_DAYS, getActivePlan, pickTrainingDetails, type ActivePlan } from "./planning.service.js";
 
@@ -36,13 +36,14 @@ async function load(userId: string, today: string) {
   assertIsoDate(today, "today");
   const program = await getActiveProgram(userId);
   if (!program) throw notFound("No active plan.");
-  const [intake, nplan, sessions, swaps, logs] = await Promise.all([
-    getIntake(userId), getActiveNutritionPlan(userId), listActiveSessions(program.id), listScheduleSwaps(program.id),
+  const [intake, nplan, sessions, swaps, pauses, logs] = await Promise.all([
+    getIntake(userId), getActiveNutritionPlan(userId), listActiveSessions(program.id), listScheduleSwaps(program.id), listPauses(program.id),
     cycleLogs(userId, addDaysIso(program.startDate, -3)),
   ]);
   if (!intake || !nplan) throw notFound("Plan data is incomplete. Please redo onboarding.");
-  const plannedDates = Array.from({ length: CYCLE_DAYS }, (_, k) => addDaysIso(program.startDate, k))
-    .filter((d) => sessionOnDate(sessions, swaps, d));
+  // Planned days run to endDate (a break moves it); days inside a break weren't planned.
+  const plannedDates = Array.from({ length: daysBetween(program.startDate, program.endDate) + 1 }, (_, k) => addDaysIso(program.startDate, k))
+    .filter((d) => sessionOnDate(sessions, swaps, d) && !isPaused(d, pauses));
   const results = cycleResults(
     { training: intake.training, startDate: program.startDate, endDate: program.endDate, today, plannedDates, ...logs },
     program.daysPerWeek, program.onboardingDays,
@@ -56,7 +57,7 @@ export async function getCheckin(userId: string, today: string): Promise<Checkin
   const daily = last >= program.startDate ? await eatenKcalByDay(userId, program.startDate, last) : [];
   return {
     eatingLog: eatingFromLog(daily, nplan.dailyKcal, daysBetween(program.startDate, last) + 1),
-    open: checkinOpen(program.startDate, today), opensOn: addDaysIso(program.startDate, CHECKIN_OPENS_DAY),
+    open: checkinOpen(program.startDate, today, program.endDate), opensOn: checkinOpensOn(program.startDate, program.endDate),
     cycleNumber: program.cycleNumber, dayRange: dayRange(program.onboardingDays), currentDays: program.daysPerWeek,
     currentKcal: nplan.dailyKcal, goal: intake.training.goal, targetWeightKg: intake.training.targetWeightKg, results,
   };
@@ -67,7 +68,7 @@ async function next(userId: string, today: string, answers: CheckinAnswers, unit
   // A quick start user who never fine-tuned answers those questions here, so cycle 2 uses them.
   const ctx = details ? { ...loaded, intake: { ...loaded.intake, training: { ...loaded.intake.training, ...pickTrainingDetails(details) } } } : loaded;
   const { program, intake, nplan, logs, results } = ctx;
-  if (!checkinOpen(program.startDate, today)) throw badInput(`Your check-in opens on day ${CHECKIN_OPENS_DAY} of the cycle.`);
+  if (!checkinOpen(program.startDate, today, program.endDate)) throw badInput(`Your check-in opens on day ${CHECKIN_OPENS_DAY} of the cycle.`);
   if (results.needsWeighIn) throw badInput("Log today's weigh-in first, so cycle 2 starts from your real weight.");
   const range = dayRange(program.onboardingDays);
   if (!Number.isInteger(answers.days) || answers.days < range.min || answers.days > range.max) {

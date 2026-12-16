@@ -614,6 +614,7 @@ button.li:hover .t{text-decoration:underline;text-underline-offset:3px;text-deco
 .heat i.d{background:var(--lime)}
 .heat i.c{background:var(--coral)}
 .heat i.f{background:transparent;border:1px dashed var(--line)}
+.heat i.z,.legend i.z{background:repeating-linear-gradient(135deg,var(--sunk) 0 3px,color-mix(in srgb,#8A7FB0 55%,var(--sunk)) 3px 6px)}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3);margin-top:10px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .spark{width:100%;height:36px}
@@ -1139,3 +1140,91 @@ p.offer.goal svg{width:14px;height:14px}
 .log-slot svg{width:17px;height:17px}
 .log-slot:hover{border-color:var(--ink-3)}
 .meal-none{margin:4px 0 6px;font-size:12.5px;color:var(--ink-3)}
+
+/* ── 3D progress board ─────────────────────────────────────────────── */
+.b3-page{max-width:1320px;margin:0 auto;animation:rise .45s var(--ease) both}
+.b3-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:14px}
+.b3-head h1{margin:0;font-size:clamp(26px,3.4vw,36px)}
+.b3-head .back-link{margin-bottom:8px}
+.b3-where{margin:4px 0 0;color:var(--ink-3);font-size:14px}
+.b3-goal-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 16px;min-width:260px}
+.b3-goal-top{font-size:14px}.b3-goal-top b{font-size:20px;margin-right:4px}
+.b3-goal-card small{color:var(--ink-3);font-size:12px}
+.b3-controls{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:10px}
+.b3-controls .seg{align-self:center}
+.b3-nav{display:inline-flex;gap:6px}.b3-nav .stepbtn{width:38px;height:38px}
+.b3-nav .stepbtn svg,.b3-replay .stepbtn svg{width:18px;height:18px}
+.b3-field{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-3)}
+.b3-field select{font:inherit;font-weight:500;font-size:13.5px;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-pill);padding:7px 12px}
+.b3-small{padding:8px 14px;font-size:13.5px}.b3-small svg{width:16px;height:16px}
+.b3-layers{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.b3-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:var(--r-pill);border:1.5px solid var(--line);font-size:12.5px;font-weight:500;color:var(--ink-3);background:transparent;transition:all .2s}
+.b3-chip i{width:10px;height:10px;border-radius:3px;opacity:.35}
+.b3-chip i.gem,.b3-marks i.gem{transform:rotate(45deg);border-radius:2px;outline:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}
+.b3-chip.on{color:var(--ink);background:var(--card);border-color:var(--ink-3)}.b3-chip.on i{opacity:1}
+.b3-main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.b3-stage{position:relative;height:min(72vh,720px);min-height:420px;border-radius:24px;border:1px solid var(--line);background:radial-gradient(ellipse at 50% 30%,var(--card),var(--sunk));overflow:hidden;outline:none}
+.b3-stage:focus-visible{box-shadow:0 0 0 3px var(--lime)}
+.b3-stage canvas{touch-action:none}
+.b3-label{font-size:11px;font-weight:600;color:var(--ink-3);white-space:nowrap;pointer-events:none;user-select:none}
+.b3-row{pointer-events:auto}
+.b3-row button{font:inherit;color:var(--ink-2);background:color-mix(in srgb,var(--card) 80%,transparent);border-radius:8px;padding:2px 7px;cursor:pointer}
+.b3-row button:hover{background:var(--card);color:var(--ink)}
+.b3-goal{color:#009E73}
+.b3-tip{position:absolute;left:14px;top:14px;display:flex;flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12.5px;color:var(--ink-2);pointer-events:none;max-width:280px;box-shadow:0 8px 24px -12px rgb(var(--shadow)/.4)}
+.b3-tip b{color:var(--ink);font-size:13px}
+.b3-empty{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:420px;text-align:center;font-size:13px;color:var(--ink-2);background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:10px 14px}
+.b3-replay{position:absolute;left:14px;right:14px;bottom:14px;display:flex;align-items:center;gap:12px;background:color-mix(in srgb,var(--card) 88%,transparent);border:1px solid var(--line);border-radius:var(--r-pill);padding:6px 16px 6px 6px}
+.b3-replay .stepbtn{width:38px;height:38px}
+.b3-replay input{flex:1;accent-color:#009E73}
+.b3-replay-d{font-size:12.5px;font-weight:600;min-width:64px;text-align:right}
+.b3-checkin{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);background:var(--hero-bg);color:var(--hero-fg);border-radius:20px;padding:16px 20px;text-align:center;box-shadow:0 18px 40px -18px rgb(var(--shadow)/.6)}
+.b3-checkin p{margin:0 0 10px}
+.b3-side .card{padding:20px}
+.b3-help h3{margin:0 0 6px}.b3-help p{font-size:13.5px;color:var(--ink-2)}
+.b3-sum{background:var(--sunk);border-radius:12px;padding:8px 12px}
+.b3-legend{margin:12px 0}
+.b3-legend>div{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.b3-legend>div small:last-child{text-align:right}
+.b3-grad{grid-column:1/-1;height:10px;border-radius:6px}
+.b3-legend small{font-size:11.5px;color:var(--ink-3)}
+.b3-legend ul{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--ink-2)}
+.b3-legend li{display:inline-flex;align-items:center;gap:6px}
+.b3-legend li i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.ghost-i{border:1.5px dashed var(--ink-3)}
+.ghost-i.hatch,.b2-cell.paused{border:0;background:repeating-linear-gradient(135deg,var(--sunk) 0 3px,color-mix(in srgb,#8A7FB0 55%,var(--sunk)) 3px 6px)}
+.b3-detail h4{margin:14px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3)}
+.b3-detail p{margin:0;font-size:14px;color:var(--ink-2)}
+.b3-detail .card-h{margin-bottom:8px}
+.b3-score{margin-bottom:8px!important}.b3-score b{font-size:28px;color:var(--ink)}
+.b3-part{display:grid;grid-template-columns:82px 1fr 52px;align-items:center;gap:8px;font-size:12.5px;margin:4px 0}
+.b3-part small{text-align:right;color:var(--ink-3)}
+.b3-pbar{height:8px;background:var(--sunk);border-radius:5px;overflow:hidden}.b3-pbar i{display:block;height:100%;border-radius:5px}
+.b3-meals{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:4px;font-size:13px}
+.b3-meals li{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center}
+.b3-meals i{width:10px;height:10px;border-radius:3px}.b3-meals small{color:var(--ink-3)}
+.b3-marks{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:12px!important;font-size:12.5px}
+.b3-marks span{display:inline-flex;align-items:center;gap:6px}.b3-marks i{width:9px;height:9px;display:inline-block}
+.b3-photo{width:100%;border-radius:12px;margin-top:6px;display:block}
+.b3-detail .ghost{margin-top:14px}
+.b3-lines{margin:0;padding-left:18px;font-size:14px;color:var(--ink-2)}
+/* Flat board */
+/* One grid for all rows (rows use display:contents) so the label column lines up. */
+.b2{display:grid;grid-template-columns:minmax(70px,max-content) repeat(var(--cols),minmax(26px,1fr));gap:5px;align-items:end;padding:46px 18px 74px;height:100%;overflow:auto;align-content:start}
+.b2-row{display:contents}
+.b2-col{text-align:center;font-size:11px;font-weight:600;color:var(--ink-3)}
+.b2-rh{font-size:11.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-self:center}
+.b2-cell{position:relative;height:clamp(34px,7vh,64px);border-radius:8px;background:var(--sunk);display:flex;align-items:flex-end;overflow:hidden;border:2px solid transparent;padding:0}
+.b2-cell.empty{background:transparent}
+.b2-cell.on{border-color:var(--ink)}
+.b2-cell.dim{opacity:.5}
+.b2-stack{width:100%;display:flex;flex-direction:column-reverse;min-height:3px}
+.b2-stack i{display:block;width:100%}
+.b2-ghost{position:absolute;left:3px;right:3px;bottom:3px;border:1.5px dashed;border-radius:5px}
+.b2-cmp{position:absolute;inset:auto 0 0 0;opacity:.3}
+.b2-marks{position:absolute;top:3px;right:3px;display:flex;gap:2px}
+.b2-marks i{width:7px;height:7px;transform:rotate(45deg);border-radius:1px}
+@media (max-width: 980px){
+  .b3-main{grid-template-columns:1fr}
+  .b3-stage{height:62vh}
+}

@@ -225,6 +225,30 @@ export async function updateProgramSchedule(db: Db, programId: string, fields: {
   );
 }
 
+export interface PauseRow { pausedFrom: string; resumedOn: string; resumeWeek: number }
+
+/** Breaks in a cycle, oldest first. */
+export async function listPauses(programId: string, db: Db = pool): Promise<PauseRow[]> {
+  const { rows } = await db.query(
+    `SELECT to_char(paused_from,'YYYY-MM-DD') AS paused_from, to_char(resumed_on,'YYYY-MM-DD') AS resumed_on, resume_week
+     FROM tracking.program_pauses WHERE program_id = $1 ORDER BY resumed_on, created_at`,
+    [programId],
+  );
+  return rows.map((r) => ({ pausedFrom: r.paused_from, resumedOn: r.resumed_on, resumeWeek: r.resume_week }));
+}
+
+export async function insertPause(db: Db, programId: string, p: PauseRow) {
+  await db.query(
+    `INSERT INTO tracking.program_pauses (program_id, paused_from, resumed_on, resume_week) VALUES ($1, $2, $3, $4)`,
+    [programId, p.pausedFrom, p.resumedOn, p.resumeWeek],
+  );
+}
+
+/** A restart from week 1 wipes the cycle's breaks: its timeline starts again. */
+export async function deletePauses(db: Db, programId: string) {
+  await db.query(`DELETE FROM tracking.program_pauses WHERE program_id = $1`, [programId]);
+}
+
 export async function deactivateProgramTemplates(db: Db, programId: string) {
   await db.query(`UPDATE tracking.workout_templates SET is_active = false WHERE program_id = $1 AND is_active`, [programId]);
 }

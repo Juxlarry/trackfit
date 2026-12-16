@@ -345,6 +345,7 @@ model GeneratedProgram {
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   templates WorkoutTemplate[]
   swaps     ScheduleSwap[]
+  pauses    ProgramPause[]
   checkin   CycleCheckin?     @relation("CheckinOf")
 
   @@schema("tracking")
@@ -366,6 +367,22 @@ model ScheduleSwap {
   @@index([programId, weekStart])
   @@schema("tracking")
   @@map("schedule_swaps")
+}
+
+/// A break in a cycle: no training from pausedFrom, picked up on resumedOn at resumeWeek. endDate moves with it.
+model ProgramPause {
+  id         String   @id @default(uuid())
+  programId  String
+  pausedFrom DateTime @db.Date
+  resumedOn  DateTime @db.Date
+  resumeWeek Int      @db.SmallInt
+  createdAt  DateTime @default(now())
+
+  program GeneratedProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@index([programId, resumedOn])
+  @@schema("tracking")
+  @@map("program_pauses")
 }
 
 model ActivityLog {
