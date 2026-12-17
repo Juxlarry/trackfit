@@ -291,9 +291,9 @@ export async function insertGeneratedTemplates(db: Db, userId: string, programId
     let order = 1;
     for (const e of s.exercises) {
       await db.query(
-        `INSERT INTO tracking.workout_template_exercises (template_id, exercise_id, "order", target_sets, target_reps, rep_range, replaces)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [templateId, ids.get(e.name.toLowerCase()), order++, e.sets, topOfRange(e.reps), e.reps, e.replaces],
+        `INSERT INTO tracking.workout_template_exercises (template_id, exercise_id, "order", target_sets, target_reps, rep_range, replaces, superset_group)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [templateId, ids.get(e.name.toLowerCase()), order++, e.sets, topOfRange(e.reps), e.reps, e.replaces, e.superset ?? null],
       );
     }
   }
@@ -388,7 +388,7 @@ export async function listActiveSessions(programId: string, db: Db = pool): Prom
   const { rows } = await db.query(
     `SELECT t.id AS template_id, t.name, t.weekday, t.session_type, t.warmup,
             te."order", te.target_sets, te.rep_range, te.target_reps, te.replaces, e.id AS exercise_id, e.name AS exercise_name, e.pattern,
-            te.swapped_from_exercise_id, f.name AS swapped_from_name
+            te.swapped_from_exercise_id, f.name AS swapped_from_name, te.superset_group
      FROM tracking.workout_templates t
      JOIN tracking.workout_template_exercises te ON te.template_id = t.id
      JOIN tracking.exercises e ON e.id = te.exercise_id
@@ -410,6 +410,7 @@ export async function listActiveSessions(programId: string, db: Db = pool): Prom
       isCore: /crunch|knee raise|dead bug|plank|hollow|pallof|side bend/i.test(r.exercise_name),
       swapped: !!r.replaces, replaces: r.replaces,
       swappedFrom: r.swapped_from_exercise_id ? { exerciseId: r.swapped_from_exercise_id, name: r.swapped_from_name } : null,
+      superset: r.superset_group ?? null,
     });
   }
   return [...byTemplate.values()].sort((a, b) => a.weekday - b.weekday);
@@ -476,6 +477,8 @@ export async function exerciseLogHistory(userId: string, exerciseIds: string[], 
          FROM tracking.workout_sessions ws
          JOIN tracking.set_logs sl ON sl.session_id = ws.id
         WHERE ws.user_id = $1 AND sl.exercise_id = ANY($2::uuid[])
+          -- Save time took a set off: that session doesn't count for this exercise either way.
+          AND NOT COALESCE(ws.quick_edits->'trimmedExerciseIds', '[]'::jsonb) ? sl.exercise_id::text
         GROUP BY ws.id, ws.started_at, sl.exercise_id
      )
      SELECT s.exercise_id, s.started_at, s.sets, er.ease
@@ -494,4 +497,34 @@ export async function exerciseLogHistory(userId: string, exerciseIds: string[], 
 export async function userUnits(userId: string, db: Db = pool): Promise<"METRIC" | "IMPERIAL"> {
   const { rows } = await db.query<{ units: string }>(`SELECT units FROM identity.users WHERE id = $1`, [userId]);
   return rows[0]?.units === "IMPERIAL" ? "IMPERIAL" : "METRIC";
+}
+
+// ── Weekly check-ins (sql/018_weekly_checkins.sql) ─────────────────────────
+
+export interface WeeklyCheckinRow {
+  week: number; changeKg: number | null; deltaKcal: number; applied: boolean; eating: string | null; kcalBefore: number; kcalAfter: number;
+}
+
+export async function listWeeklyCheckins(programId: string, db: Db = pool): Promise<WeeklyCheckinRow[]> {
+  const { rows } = await db.query(
+    `SELECT week_no, change_kg, delta_kcal, applied, eating, kcal_before, kcal_after FROM tracking.weekly_checkins
+     WHERE program_id = $1 ORDER BY week_no`,
+    [programId],
+  );
+  return rows.map((r) => ({
+    week: r.week_no, changeKg: r.change_kg === null ? null : Number(r.change_kg), deltaKcal: r.delta_kcal, applied: r.applied,
+    eating: r.eating, kcalBefore: r.kcal_before, kcalAfter: r.kcal_after,
+  }));
+}
+
+export async function insertWeeklyCheckin(db: Db, p: { programId: string; userId: string } & WeeklyCheckinRow): Promise<void> {
+  await db.query(
+    `INSERT INTO tracking.weekly_checkins (program_id, week_no, user_id, change_kg, delta_kcal, applied, eating, kcal_before, kcal_after)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [p.programId, p.week, p.userId, p.changeKg, p.deltaKcal, p.applied, p.eating, p.kcalBefore, p.kcalAfter],
+  );
+}
+
+export async function setProgramKcalOffset(db: Db, programId: string, kcalOffset: number): Promise<void> {
+  await db.query(`UPDATE tracking.generated_programs SET kcal_offset = $2, updated_at = now() WHERE id = $1`, [programId, kcalOffset]);
 }

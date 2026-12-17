@@ -16,6 +16,8 @@ export interface PlannedExerciseDto {
   swappedFrom: { exerciseId: string; name: string } | null;
   /** What to offer next time (README "Exercise ease"); always asked first. Missing in previews. */
   offer?: ProgressionOfferDto | null;
+  /** Superset group within the session (1, 2, …); partners share it. Null for straight sets. */
+  superset?: number | null;
 }
 
 export interface ProgressionOfferDto {
@@ -67,6 +69,7 @@ export interface ActivePlanDto {
     targetWeightKg: number | null;
     startWeightKg: number;
     heightCm: number;
+    sex: "MALE" | "FEMALE";
     sessionMinutes: number;
     sleepHours: number;
     equipment: string;
@@ -199,6 +202,8 @@ export interface CycleCheckinDto {
   targetWeightKg: number | null;
   dayRange: { min: number; max: number };
   eatingLog: { loggedDays: number; onTargetDays: number; suggested: EatingAdherence | null };
+  /** Waist (cm) and body-fat (points) change across the cycle's body checks. */
+  body: { waistCm: number | null; bodyFatPct: number | null };
   results: {
     startKg: number;
     endKg: number | null;
@@ -457,4 +462,47 @@ export interface ClubChallengePageDto {
   mine: MyClubChallengeDto | null;
   participants: { person: ClubPersonDto; done: number; total: number; completed: boolean; entries: ClubChallengeEntryDto[] }[];
   comments: { id: string; body: string; createdAt: string; canDelete: boolean; author: ClubPersonDto }[];
+}
+
+/** The weekly nutrition check-in (README "Weekly check-ins, quick edits and body checks"). */
+export interface WeeklyCheckinDto {
+  cycleNumber: number;
+  week: number;
+  opensOn: string;
+  closesOn: string;
+  status: "NOT_ENOUGH" | "HOLD" | "OFFER";
+  weighIns: number;
+  eatingDays: number;
+  missingWeighIns: number;
+  missingEatingDays: number;
+  avgKg: number | null;
+  changeKg: number | null;
+  plannedKg: number;
+  intakeKcal: number | null;
+  deltaKcal: number;
+  currentKcal: number;
+  newKcal: number;
+  headline: string;
+  reason: string;
+  answered: { week: number; applied: boolean; deltaKcal: number; kcalBefore: number; kcalAfter: number } | null;
+}
+
+export interface SwapOptionDto { exerciseId: string; name: string; equipment: string; sameMovement: boolean; reason: string; suggestedLoadKg: number | null }
+export interface EquipmentSwapDto { exerciseId: string; name: string; to: SwapOptionDto | null; options: SwapOptionDto[] }
+export interface AddableExerciseDto { exerciseId: string; name: string; equipment: string; family: string; pattern: string | null; suggestedLoadKg: number | null }
+
+export type BodyFatMethod = "VISUAL" | "NAVY";
+export interface BodyCheckDto {
+  id: string;
+  checkedOn: string;
+  cycleNumber: number | null;
+  slot: "Day 1" | "Week 3" | "Week 6" | null;
+  bodyFatPct: number | null;
+  method: BodyFatMethod | null;
+  waistCm: number | null;
+  neckCm: number | null;
+  hipCm: number | null;
+  chestCm: number | null;
+  armCm: number | null;
+  thighCm: number | null;
 }

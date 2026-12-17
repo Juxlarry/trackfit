@@ -2,13 +2,14 @@ import type { GraphQLContext } from "../../shared/auth/context.js";
 import { requireUser } from "../../shared/auth/context.js";
 import type { DietInput, TrainingBasics, TrainingDetails, TrainingInput } from "./engine/index.js";
 import {
-  completeFuelSetup, completeOnboarding, completeQuickOnboarding, exerciseSwapChoices, fineTuneTraining, getActivePlan, previewPlan,
+  addExerciseChoices, equipmentSwapChoices, completeFuelSetup, completeOnboarding, completeQuickOnboarding, exerciseSwapChoices, fineTuneTraining, getActivePlan, previewPlan,
   resetPlanExercise, swapPlanExercise, resetWeekSchedule, resumePlan, setStartDate, setTrainingDays, setWorkoutReminder, swapSessionDays,
   type ActivePlan, type OnboardingSubmission,
 } from "./planning.service.js";
 import { completeCheckin, getCheckin, previewNextCycle } from "./checkin.service.js";
+import { answerWeeklyCheckin, getWeeklyCheckin } from "./weekly.service.js";
 import { listCycles } from "./planning.repository.js";
-import type { CheckinAnswers } from "./engine/index.js";
+import type { CheckinAnswers, EatingAdherence } from "./engine/index.js";
 
 /** GraphQL leaves optional fields undefined; keep the stored answers explicit. */
 const toAnswers = (a: CheckinAnswers): CheckinAnswers => ({
@@ -41,7 +42,7 @@ function presentPlan(p: ActivePlan) {
   return {
     ...p,
     profile: {
-      goal: p.profile.goal, targetWeightKg: p.profile.targetWeightKg, startWeightKg: p.profile.weightKg, heightCm: p.profile.heightCm,
+      goal: p.profile.goal, targetWeightKg: p.profile.targetWeightKg, startWeightKg: p.profile.weightKg, heightCm: p.profile.heightCm, sex: p.profile.sex,
       sessionMinutes: p.profile.sessionMinutes, sleepHours: p.profile.sleepHours, equipment: p.profile.equipment,
       experience: p.profile.experience, warmup: p.profile.warmup, cardioLikes: p.profile.cardioLikes,
       priorityMuscles: p.profile.priorityMuscles, lowPriorityMuscles: p.profile.lowPriorityMuscles, reminderTime: p.profile.reminderTime,
@@ -99,6 +100,14 @@ export const planningResolvers = {
     cycleCheckin: async (_p: unknown, args: { today: string }, ctx: GraphQLContext) => {
       const userId = requireUser(ctx).id;
       return (await getActivePlan(userId)) ? getCheckin(userId, args.today) : null;
+    },
+    equipmentSwaps: (_p: unknown, args: { templateId: string; missing: string[]; locked?: string[] | null; inSession?: string[] | null }, ctx: GraphQLContext) =>
+      equipmentSwapChoices(requireUser(ctx).id, args.templateId, args.missing, args.locked ?? [], args.inSession ?? []),
+    addableExercises: (_p: unknown, args: { templateId: string; inSession?: string[] | null }, ctx: GraphQLContext) =>
+      addExerciseChoices(requireUser(ctx).id, args.templateId, args.inSession ?? []),
+    weeklyCheckin: async (_p: unknown, args: { today: string }, ctx: GraphQLContext) => {
+      const user = requireUser(ctx);
+      return getWeeklyCheckin(user.id, args.today, user.units);
     },
     previewNextCycle: async (_p: unknown, args: { today: string; answers: CheckinAnswers; details?: DetailsArg | null }, ctx: GraphQLContext) => {
       const user = requireUser(ctx);
@@ -175,6 +184,10 @@ export const planningResolvers = {
     completeCheckin: async (_p: unknown, args: { today: string; answers: CheckinAnswers; startDate: string; details?: DetailsArg | null }, ctx: GraphQLContext) => {
       const user = requireUser(ctx);
       return presentPlan(await completeCheckin(user.id, args.today, toAnswers(args.answers), args.startDate, user.units, args.details ? toDetails(args.details) : null));
+    },
+    answerWeeklyCheckin: async (_p: unknown, args: { today: string; week: number; apply: boolean; eating?: EatingAdherence | null }, ctx: GraphQLContext) => {
+      const user = requireUser(ctx);
+      return answerWeeklyCheckin(user.id, args.today, args.week, args.apply, args.eating ?? null, user.units);
     },
     setWorkoutReminder: async (_p: unknown, args: { time?: string | null }, ctx: GraphQLContext) =>
       presentPlan(await setWorkoutReminder(requireUser(ctx).id, args.time ?? null)),

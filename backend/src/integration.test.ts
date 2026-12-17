@@ -48,7 +48,8 @@ const { runReminderJob } = await import("./modules/notifications/reminders.js");
 const { WebPushError } = await import("web-push");
 const { LocalStore, getMediaStore } = await import("./shared/media/store.js");
 const { cleanUpStaleUploads } = await import("./modules/clubs/feed.service.js");
-const { addDaysIso, mondayOf, swapIssue, toIsoDate, weekTypes, weekdayOf } = await import("./modules/planning/engine/index.js");
+const { addDaysIso, equipmentTags, mondayOf, swapIssue, toIsoDate, weekTypes, weekdayOf } = await import("./modules/planning/engine/index.js");
+const { exerciseLogHistory } = await import("./modules/planning/planning.repository.js");
 
 const mailer = new ConsoleMailer();
 setMailer(mailer);
@@ -239,12 +240,13 @@ test("push reminders: subscribe, send once per day, drop dead devices", async ()
   // Optional reminders: on by default, each switchable. Day 7 at 07:35 Accra is a weigh-in morning (every plan day 1-39 is).
   const PREFS = `{ reminderPrefs { weighIn progressPhotos missedSession } }`;
   assert.deepEqual((await ok(PREFS, {}, jay)).reminderPrefs, { weighIn: true, progressPhotos: true, missedSession: true });
-  const day7 = addDaysIso(plan.startDate, 7);
+  // Day 8: not a weekly check-in day (days 7, 14, 21, 28 and 35 also carry the check-in push).
+  const day8 = addDaysIso(plan.startDate, 8);
   await ok(`mutation($i:ReminderPrefsInput!){ setReminderPrefs(input:$i){ weighIn } }`, { i: { weighIn: false, progressPhotos: true, missedSession: true } }, jay);
-  assert.deepEqual(await runReminderJob(new Date(`${day7}T07:35:00Z`)), { sent: 0 }, "weigh-in reminder turned off");
+  assert.deepEqual(await runReminderJob(new Date(`${day8}T07:35:00Z`)), { sent: 0 }, "weigh-in reminder turned off");
   await ok(`mutation($i:ReminderPrefsInput!){ setReminderPrefs(input:$i){ weighIn } }`, { i: { weighIn: true, progressPhotos: true, missedSession: true } }, jay);
   pushed.length = 0;
-  assert.deepEqual(await runReminderJob(new Date(`${day7}T07:40:00Z`)), { sent: 1 });
+  assert.deepEqual(await runReminderJob(new Date(`${day8}T07:40:00Z`)), { sent: 1 });
   assert.equal(pushed[0].msg.title, "Morning weigh-in");
 
   // Photo slots: the Week 3 line drops once this cycle's Week 3 photo is saved.
@@ -255,12 +257,12 @@ test("push reminders: subscribe, send once per day, drop dead devices", async ()
   await ok(SYNC, { p: photoAt(addDaysIso(plan.startDate, -1)) }, jay);
   pushed.length = 0;
   await runReminderJob(new Date(`${day14}T07:35:00Z`));
-  assert.equal(pushed[0].msg.title, "Weigh-in day, and your Week 3 photo", "a photo from before this cycle doesn't count");
+  assert.equal(pushed[0].msg.title, "Weigh-in, Week 3 photo and week 2 check-in", "a photo from before this cycle doesn't count");
   await pool.query(`DELETE FROM notifications.reminder_log WHERE user_id = $1 AND local_date = $2`, [jay, day14]);
   await ok(SYNC, { p: photoAt(addDaysIso(plan.startDate, 12)) }, jay);
   pushed.length = 0;
   await runReminderJob(new Date(`${day14}T07:40:00Z`));
-  assert.equal(pushed[0].msg.title, "Morning weigh-in");
+  assert.equal(pushed[0].msg.title, "Weigh-in, then your week 2 check-in", "no photo line once Week 3's photo is saved");
   await ok(SYNC, { p: [] }, jay);
   assert.equal((await pool.query(`SELECT 1 FROM tracking.progress_photos WHERE user_id = $1`, [jay])).rowCount, 0, "a deleted photo is removed");
 
@@ -389,6 +391,186 @@ test("activities: estimated vs entered calories and validation", async () => {
   assert.equal(list.activityLogs.length, 2);
   const del = await ok(`mutation($id:ID!){ deleteActivity(id:$id) }`, { id: est.logActivity.id }, jay);
   assert.equal(del.deleteActivity, true);
+});
+
+test("plan supersets: 45-minute sessions are saved with their pairs, 60-minute ones without", async () => {
+  const kwame = await newUser("Kwame");
+  const short = { ...training, sessionMinutes: 45, equipment: "DUMBBELLS", warmup: false, injuries: [], fullBodyDay: false };
+  const plan = (await ok(ONBOARD, { i: { displayName: "Kwame", screening: screeningClear, training: short, diet, mindset: {}, startDate: today } }, kwame)).completeOnboarding.plan;
+  const Q = `{ myPlan { sessions { name exercises { name superset } } } }`;
+  const saved = (await ok(Q, {}, kwame)).myPlan.sessions;
+  const pairs = saved.flatMap((s: any) => s.exercises.filter((e: any) => e.superset));
+  assert.ok(pairs.length >= 2, JSON.stringify(saved));
+  for (const s of saved) {
+    const groups = s.exercises.map((e: any) => e.superset).filter(Boolean);
+    for (const g of new Set(groups)) assert.equal(groups.filter((x: any) => x === g).length, 2, `${s.name}: a pair is two exercises`);
+  }
+  assert.deepEqual(saved.map((s: any) => s.exercises.map((e: any) => e.name)), plan.sessions.map((s: any) => s.exercises.map((e: any) => e.name)), "same order as generated");
+  const long = (await ok(`{ myPlan { sessions { exercises { superset } } } }`, {}, await (async () => {
+    const id = await newUser("Abena");
+    await ok(ONBOARD, { i: { displayName: "Abena", screening: screeningClear, training: { ...short, sessionMinutes: 60 }, diet, mindset: {}, startDate: today } }, id);
+    return id;
+  })())).myPlan.sessions;
+  assert.ok(long.every((s: any) => s.exercises.every((e: any) => e.superset === null)));
+});
+
+test("quick edits: equipment swaps, the add list, and logging supersets and trims", async () => {
+  const yaw = await newUser("Yaw");
+  await ok(ONBOARD, { i: { displayName: "Yaw", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, yaw);
+  const sessions = (await ok(`{ myPlan { sessions { templateId name exercises { exerciseId name sets } } } }`, {}, yaw)).myPlan.sessions;
+  const s = sessions.find((x: any) => x.exercises.some((e: any) => e.name === "Bench press")) ?? sessions[0];
+
+  const EQ = `query($t:ID!,$m:[String!]!,$l:[ID!],$i:[String!]){ equipmentSwaps(templateId:$t, missing:$m, locked:$l, inSession:$i){
+    exerciseId name to{ exerciseId name equipment suggestedLoadKg } options{ name } } }`;
+  const swaps = (await ok(EQ, { t: s.templateId, m: ["Barbell", "Bench"] }, yaw)).equipmentSwaps;
+  const needing = s.exercises.filter((e: any) => equipmentTags(e.name).some((x: string) => x === "Barbell" || x === "Bench"));
+  assert.deepEqual(swaps.map((c: any) => c.name), needing.map((e: any) => e.name));
+  for (const c of swaps) {
+    assert.ok(c.to, `${c.name} has a swap`);
+    assert.ok(!equipmentTags(c.to.name).some((x: string) => x === "Barbell" || x === "Bench"), `${c.name} → ${c.to.name}`);
+    assert.ok(c.to.exerciseId);
+  }
+  const lockedOne = (await ok(EQ, { t: s.templateId, m: ["Barbell", "Bench"], l: [needing[0].exerciseId] }, yaw)).equipmentSwaps;
+  assert.ok(!lockedOne.some((c: any) => c.exerciseId === needing[0].exerciseId), "ticked exercises stay");
+  assert.equal((await gql(EQ, { t: s.templateId, m: ["Rocket"] }, yaw)).errors?.[0].extensions.code, "BAD_USER_INPUT");
+
+  const add = (await ok(`query($t:ID!){ addableExercises(templateId:$t){ exerciseId name family equipment } }`, { t: s.templateId }, yaw)).addableExercises;
+  assert.ok(add.length > 20);
+  assert.ok(!add.some((a: any) => s.exercises.some((e: any) => e.name === a.name)), "nothing already in the session");
+
+  // Log a workout with a superset, a trimmed exercise and an added one.
+  const [a, b] = s.exercises.slice(-2);
+  const extra = add[0];
+  const LOG = `mutation($i:LogWorkoutSessionInput!){ logWorkoutSession(input:$i){ id } }`;
+  const sets = [
+    { exerciseId: a.exerciseId, setNumber: 1, reps: 10, weightKg: 10, supersetGroup: 1 },
+    { exerciseId: b.exerciseId, setNumber: 1, reps: 10, weightKg: 10, supersetGroup: 1 },
+    { exerciseId: extra.exerciseId, setNumber: 1, reps: 12, weightKg: 0 },
+  ];
+  const quickEdits = { minutes: 30, trimmedExerciseIds: [a.exerciseId], addedExerciseIds: [extra.exerciseId], missingEquipment: ["Bench"] };
+  const id = (await ok(LOG, { i: { templateId: s.templateId, sets, quickEdits } }, yaw)).logWorkoutSession.id;
+  const { rows: q } = await pool.query(`SELECT quick_edits FROM tracking.workout_sessions WHERE id = $1`, [id]);
+  assert.deepEqual(q[0].quick_edits, { ...quickEdits, droppedExerciseIds: [], removedExerciseIds: [] });
+  const { rows: g } = await pool.query(`SELECT superset_group FROM tracking.set_logs WHERE session_id = $1 ORDER BY set_number, superset_group`, [id]);
+  assert.deepEqual(g.map((r) => r.superset_group).sort(), [1, 1, null]);
+  // Save time trimmed a, so progression leaves that session out for a only.
+  const hist = await exerciseLogHistory(yaw, [a.exerciseId, b.exerciseId]);
+  assert.equal(hist.get(a.exerciseId), undefined);
+  assert.equal(hist.get(b.exerciseId)?.length, 1);
+
+  const bad = await gql(LOG, { i: { templateId: s.templateId, sets: [{ ...sets[0], supersetGroup: 99 }] } }, yaw);
+  assert.equal(bad.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  const badEq = await gql(LOG, { i: { templateId: s.templateId, sets: [sets[0]], quickEdits: { missingEquipment: ["Rocket"] } } }, yaw);
+  assert.equal(badEq.errors?.[0].extensions.code, "BAD_USER_INPUT");
+});
+
+test("body checks: slots, the Navy method, limits, one per day, and the cycle's change in the check-in", async () => {
+  const efua = await newUser("Efua");
+  const start = addDaysIso(today, -20);
+  await ok(ONBOARD, { i: { displayName: "Efua", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, efua);
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2, end_date = $3 WHERE user_id = $1 AND status = 'ACTIVE'`, [efua, start, addDaysIso(start, 41)]);
+  const SAVE = `mutation($i:BodyCheckInput!){ saveBodyCheck(input:$i){ id checkedOn cycleNumber slot bodyFatPct method waistCm } }`;
+  const day1 = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 1), method: "NAVY", waistCm: 92, neckCm: 38 } }, efua)).saveBodyCheck;
+  assert.equal(day1.slot, "Day 1");
+  assert.equal(day1.cycleNumber, 1);
+  assert.equal(day1.method, "NAVY");
+  assert.ok(day1.bodyFatPct > 15 && day1.bodyFatPct < 30, `Navy from height 168: ${day1.bodyFatPct}`);
+  const extra = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 7), method: "VISUAL", bodyFatPct: 22, waistCm: 91 } }, efua)).saveBodyCheck;
+  assert.equal(extra.slot, null, "day 7 is an extra entry");
+  const wk3 = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 15), waistCm: 89.24 } }, efua)).saveBodyCheck;
+  assert.deepEqual([wk3.slot, wk3.waistCm, wk3.bodyFatPct, wk3.method], ["Week 3", 89.2, null, null], "waist only, rounded");
+
+  // Saving the same day replaces it.
+  const again = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 15), waistCm: 89 } }, efua)).saveBodyCheck;
+  assert.equal(again.id, wk3.id);
+  const list = (await ok(`{ bodyChecks { checkedOn waistCm } }`, {}, efua)).bodyChecks;
+  assert.deepEqual(list.map((b: any) => b.waistCm), [89, 91, 92], "newest first");
+
+  for (const bad of [
+    { checkedOn: addDaysIso(today, 5), waistCm: 80 },
+    { checkedOn: today, waistCm: 20 },
+    { checkedOn: today, method: "NAVY", waistCm: 35, neckCm: 40 },
+    { checkedOn: today, method: "VISUAL", bodyFatPct: 70 },
+    { checkedOn: today, bodyFatPct: 20 },
+  ]) assert.equal((await gql(SAVE, { i: bad }, efua)).errors?.[0].extensions.code, "BAD_USER_INPUT", JSON.stringify(bad));
+
+  // Another member can't delete it.
+  const other = await newUser("Kojo");
+  assert.equal((await gql(`mutation($id:ID!){ deleteBodyCheck(id:$id) }`, { id: extra.id }, other)).errors?.[0].extensions.code, "NOT_FOUND");
+
+  const ck = (await ok(`query($t:String!){ cycleCheckin(today:$t){ body { waistCm bodyFatPct } } }`, { t: today }, efua)).cycleCheckin;
+  assert.equal(ck.body.waistCm, -3);
+  assert.equal(ck.body.bodyFatPct, Math.round((22 - day1.bodyFatPct) * 10) / 10);
+  assert.equal((await ok(`mutation($id:ID!){ deleteBodyCheck(id:$id) }`, { id: extra.id }, efua)).deleteBodyCheck, true);
+});
+
+test("weekly check-in: offer from a week's data, apply once, and the target moves", async () => {
+  const ama = await newUser("Ama");
+  await ok(ONBOARD, { i: { displayName: "Ama", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, ama);
+  const WEEKLY = `query($t:String!){ weeklyCheckin(today:$t){ week status weighIns eatingDays missingWeighIns missingEatingDays
+    changeKg plannedKg deltaKcal currentKcal newKcal headline reason answered{ applied deltaKcal kcalBefore kcalAfter } } }`;
+  assert.equal((await ok(WEEKLY, { t: today }, ama)).weeklyCheckin, null, "day 0: nothing open");
+
+  // Day 14: week 2's check-in. Week 1 at 81, week 2 at 79.5: losing faster than the plan.
+  const start = addDaysIso(today, -14);
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2, end_date = $3 WHERE user_id = $1 AND status = 'ACTIVE'`, [ama, start, addDaysIso(start, 41)]);
+  const at = (k: number) => `${addDaysIso(start, k)}T07:00:00Z`;
+  const thin = (await ok(WEEKLY, { t: today }, ama)).weeklyCheckin;
+  assert.equal(thin.week, 2);
+  assert.equal(thin.status, "NOT_ENOUGH");
+  assert.deepEqual([thin.missingWeighIns, thin.missingEatingDays], [3, 3]);
+
+  for (const [k, kg] of [[0, 81], [2, 81], [4, 81], [7, 79.5], [9, 79.5], [11, 79.5]] as const) {
+    await pool.query(`INSERT INTO tracking.weight_entries (user_id, recorded_at, weight_kg) VALUES ($1, $2, $3)`, [ama, at(k), kg]);
+  }
+  for (const k of [7, 8, 9]) {
+    for (const slot of ["BREAKFAST", "DINNER"]) {
+      await pool.query(
+        `INSERT INTO nutrition.food_logs (user_id, entry_date, slot, name, portion_label, quantity, kcal) VALUES ($1, $2, $3, 'Rice and stew', '1 plate', 1, 700)`,
+        [ama, addDaysIso(start, k), slot],
+      );
+    }
+  }
+  const w = (await ok(WEEKLY, { t: today }, ama)).weeklyCheckin;
+  assert.equal(w.status, "OFFER", w.reason);
+  assert.deepEqual([w.weighIns, w.eatingDays, w.changeKg], [3, 3, -1.5]);
+  assert.ok(w.deltaKcal > 0 && w.newKcal === w.currentKcal + w.deltaKcal);
+  assert.match(w.headline, /Raise your target/);
+
+  const ANSWER = `mutation($t:String!,$w:Int!,$a:Boolean!){ answerWeeklyCheckin(today:$t, week:$w, apply:$a){ status answered{ applied kcalBefore kcalAfter } } }`;
+  const done = (await ok(ANSWER, { t: today, w: 2, a: true }, ama)).answerWeeklyCheckin;
+  assert.deepEqual(done.answered, { applied: true, kcalBefore: w.currentKcal, kcalAfter: w.newKcal });
+  const plan = (await ok(`{ myPlan { targets { kcal } } }`, {}, ama)).myPlan;
+  assert.equal(plan.targets.kcal, w.newKcal);
+  const { rows } = await pool.query(`SELECT kcal_offset FROM tracking.generated_programs WHERE user_id = $1 AND status = 'ACTIVE'`, [ama]);
+  assert.equal(rows[0].kcal_offset, 100);
+
+  const again = await gql(ANSWER, { t: today, w: 2, a: true }, ama);
+  assert.equal(again.errors?.[0].extensions.code, "BAD_USER_INPUT", "answered once only");
+  const shut = await gql(ANSWER, { t: addDaysIso(today, 3), w: 2, a: true }, ama);
+  assert.equal(shut.errors?.[0].extensions.code, "BAD_USER_INPUT", "closed after 3 days");
+});
+
+test("weekly check-in: a cut answered with Hard eating is kept, not applied", async () => {
+  const esi = await newUser("Esi");
+  // Steady pace leaves room above the 75%-of-TDEE floor, so a cut can be offered.
+  await ok(ONBOARD, { i: { displayName: "Esi", screening: screeningClear, training: { ...training, pace: "STEADY", injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, esi);
+  const start = addDaysIso(today, -21);
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2, end_date = $3 WHERE user_id = $1 AND status = 'ACTIVE'`, [esi, start, addDaysIso(start, 41)]);
+  // Week 1 at 80.1, weeks 2 and 3 at 80: slow two weeks running.
+  for (const [k, kg] of [[0, 80.1], [2, 80.1], [4, 80.1], [7, 80], [9, 80], [11, 80], [14, 80], [16, 80], [18, 80]] as const) {
+    await pool.query(`INSERT INTO tracking.weight_entries (user_id, recorded_at, weight_kg) VALUES ($1, $2, $3)`, [esi, `${addDaysIso(start, k)}T07:00:00Z`, kg]);
+  }
+  for (const k of [14, 15, 16]) {
+    for (const slot of ["BREAKFAST", "LUNCH"]) {
+      await pool.query(`INSERT INTO nutrition.food_logs (user_id, entry_date, slot, name, portion_label, quantity, kcal) VALUES ($1, $2, $3, 'Oats', '1 bowl', 1, 500)`, [esi, addDaysIso(start, k), slot]);
+    }
+  }
+  const w = (await ok(`query($t:String!){ weeklyCheckin(today:$t){ week status deltaKcal currentKcal } }`, { t: today }, esi)).weeklyCheckin;
+  assert.deepEqual([w.week, w.status, w.deltaKcal], [3, "OFFER", -100]);
+  const r = (await ok(`mutation($t:String!){ answerWeeklyCheckin(today:$t, week:3, apply:true, eating:HARD){ answered{ applied eating kcalAfter } } }`, { t: today }, esi)).answerWeeklyCheckin;
+  assert.deepEqual(r.answered, { applied: false, eating: "HARD", kcalAfter: w.currentKcal });
+  assert.equal((await ok(`{ myPlan { targets { kcal } } }`, {}, esi)).myPlan.targets.kcal, w.currentKcal);
 });
 
 test("week-6 check-in: results, preview, then cycle 2 built from them", async () => {

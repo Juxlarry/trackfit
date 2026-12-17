@@ -160,6 +160,8 @@ model WorkoutTemplateExercise {
   replaces         String?
   /// Swapped for the rest of the cycle: the planned exercise, for "Back to …".
   swappedFromExerciseId String?
+  /// Superset group within the session (sql/019_plan_supersets.sql); null = straight sets.
+  supersetGroup    Int?    @db.SmallInt
 
   template WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   exercise Exercise        @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
@@ -180,6 +182,8 @@ model WorkoutSession {
   /// Social module yet — kept on the model now so Phase 3 doesn't need a migration
   /// that touches already-logged sessions.
   shareToClubs    Boolean   @default(false)
+  /// Today-only Quick edits (sql/020_quick_edits.sql); {} when none.
+  quickEdits      Json      @default("{}")
   createdAt       DateTime  @default(now())
 
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -203,6 +207,8 @@ model SetLog {
   notes      String?
   /// One-off swap: the planned exercise this set replaced.
   replacesExerciseId String?
+  /// Sets done as a superset share a group number (sql/020_quick_edits.sql).
+  supersetGroup      Int?    @db.SmallInt
 
   session  WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   exercise Exercise       @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
@@ -346,6 +352,7 @@ model GeneratedProgram {
   templates WorkoutTemplate[]
   swaps     ScheduleSwap[]
   pauses    ProgramPause[]
+  weeklyCheckins WeeklyCheckin[]
   checkin   CycleCheckin?     @relation("CheckinOf")
 
   @@schema("tracking")
@@ -642,6 +649,51 @@ model CycleCheckin {
 
   @@index([userId])
   @@map("cycle_checkins")
+  @@schema("tracking")
+}
+
+/// An answered weekly nutrition check-in (sql/018_weekly_checkins.sql): an offer applied or kept.
+model WeeklyCheckin {
+  programId  String
+  weekNo     Int      @db.SmallInt
+  userId     String
+  changeKg   Float?
+  deltaKcal  Int
+  applied    Boolean
+  eating     String?
+  kcalBefore Int
+  kcalAfter  Int
+  createdAt  DateTime @default(now())
+
+  program GeneratedProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@id([programId, weekNo])
+  @@map("weekly_checkins")
+  @@schema("tracking")
+}
+
+/// A body check (sql/021_body_checks.sql): one per day, measurements and a body-fat estimate. Photos live in Firebase Storage.
+model BodyCheck {
+  id          String   @id @default(uuid())
+  userId      String
+  checkedOn   DateTime @db.Date
+  cycleNumber Int?
+  /// Day 1, Week 3 or Week 6 when within 3 days of it; null for an extra entry.
+  slot        String?
+  bodyFatPct  Float?
+  /// VISUAL or NAVY.
+  method      String?
+  waistCm     Float?
+  neckCm      Float?
+  hipCm       Float?
+  chestCm     Float?
+  armCm       Float?
+  thighCm     Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@unique([userId, checkedOn])
+  @@map("body_checks")
   @@schema("tracking")
 }
 

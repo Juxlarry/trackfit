@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client/react";
-import { ArrowRight, Check, Flame, Info, Pause, Plus, Repeat, Sparkles, Target, Trash2, TrendingDown, TrendingUp, Trophy, X } from "lucide-react";
+import { ArrowRight, Check, CirclePlus, Flame, Info, Link2, MoreHorizontal, Pause, Plus, Repeat, Sparkles, Target, Trash2, TrendingDown, TrendingUp, Trophy, X, Zap } from "lucide-react";
 import { daysBetween, returnLoadFactor, returningLoadKg } from "@engine";
 import { LAST_SETS, LOG_PLANNED_SESSION } from "../graphql/operations";
 import type { PlannedExerciseDto, PlannedSessionDto, ProgressionOfferDto } from "../graphql/types";
@@ -21,15 +21,15 @@ import { ShareCard } from "./clubs/ShareCard";
 import { ChallengeWorkoutSheet } from "./clubs/Challenges";
 import { useMyChallenges } from "./clubs/challengeHooks";
 import type { ClubChallengeDto } from "../graphql/types";
-import { patternOf } from "@engine";
 import { SwapPicker } from "./ExerciseSwap";
 import { useResetSwap } from "./swapHooks";
 import { challengeRule } from "../lib/clubFormat";
+import { AddExerciseSheet, ExerciseMenuSheet, QuickEditsSheet } from "./QuickEdits";
+import { fitRows, groupOf, quickEditsLog, restOf, setsOf, shortWarmupItems, viewOrder, workoutExercises } from "./quickWorkout";
 
 interface Hist { id: string; startedAt: string; sets: { setNumber: number; reps: number; weightKg: number; exercise: { id: string } }[] }
 
 const without = <T,>(m: Record<number, T>, k: number) => Object.fromEntries(Object.entries(m).filter(([key]) => Number(key) !== k)) as Record<number, T>;
-const COMPOUND = new Set(["squat", "rdl", "bench", "row", "pulldown", "press", "thrust", "lunge"]);
 const midRep = (reps: string) => { const n = reps.match(/\d+/g); return n ? (n.length > 1 ? Math.round((+n[0] + +n[1]) / 2) : +n[0]) : 10; };
 const EASE: { value: Ease; label: string; hint: string }[] = [
   { value: "EASY", label: "Easy", hint: "Reps to spare" },
@@ -42,9 +42,11 @@ const C = 2 * Math.PI * 22;
 function fresh(session: PlannedSessionDto, templateId: string, date: string, saved: ActiveWorkout | null): ActiveWorkout {
   const blank = (n: number): WorkoutRow[] => Array.from({ length: n }, () => ({ kg: "", reps: "", done: false }));
   if (saved && saved.templateId === templateId && saved.date === date) {
+    // Planned exercises, then any added today, each at today's set count (Quick edits).
+    const exs = workoutExercises(session, saved);
     return {
       ...saved,
-      rows: session.exercises.map((e, i) => { const r = saved.rows[i] ?? []; return r.length >= e.sets ? r.slice(0, e.sets) : [...r, ...blank(e.sets - r.length)]; }),
+      rows: exs.map((e, i) => fitRows(saved.rows[i] ?? [], setsOf(e, i, saved.edits))),
       warm: session.warmup.map((_, i) => saved.warm[i] ?? false),
     };
   }
@@ -95,6 +97,7 @@ export function SessionPage() {
   const challenges = useMyChallenges(date).filter((m) => m.challenge.kind === "WORKOUT" && !m.doneForPeriod && !m.completed);
   const [challenge, setChallenge] = useState<ClubChallengeDto | null>(null);
   const [swapAt, setSwapAt] = useState<number | null>(null);
+  const [quick, setQuick] = useState<"edits" | "add" | number | null>(null);
   const resetSwap = useResetSwap();
   const scroller = useRef<HTMLDivElement>(null);
   const restRef = useRef<HTMLDivElement>(null);
@@ -184,14 +187,17 @@ export function SessionPage() {
     );
   }
 
-  /** The session as it'll be done today: planned exercises, with today-only swaps in their place. */
-  const exs: PlannedExerciseDto[] = session.exercises.map((e, ei) => {
-    const o = w.oneOff[ei];
-    return o ? { ...e, exerciseId: o.exerciseId, name: o.name, pattern: patternOf(o.name), suggestedLoadKg: o.suggestedLoadKg, startLoadKg: null, swapped: false, replaces: null, swappedFrom: null, offer: null } : e;
-  });
+  /** The session as it'll be done today: planned exercises with today-only swaps, then added ones, in today's order. */
+  const exs: PlannedExerciseDto[] = workoutExercises(session, w);
+  const planned = session.exercises.length;
+  const view = viewOrder(exs.length, w.edits);
   const rows = w.rows;
-  const all = rows.flat().length;
-  const doneN = rows.flat().filter((r) => r.done).length;
+  const all = view.reduce((n, ei) => n + (rows[ei]?.length ?? 0), 0);
+  const doneN = view.reduce((n, ei) => n + (rows[ei]?.filter((r) => r.done).length ?? 0), 0);
+  const partnerOf = (ei: number) => {
+    const g = groupOf(exs[ei], ei, w.edits);
+    return g == null ? null : view.find((k) => k !== ei && groupOf(exs[k], k, w.edits) === g) ?? null;
+  };
   const suggested = (e: PlannedExerciseDto) => (e.suggestedLoadKg != null ? units.toDisplay(e.suggestedLoadKg) : null);
   const placeholderKg = (e: PlannedExerciseDto, si: number) => {
     const l = e.exerciseId ? last.get(`${e.exerciseId}:${si + 1}`) : undefined;
@@ -216,12 +222,16 @@ export function SessionPage() {
     const kgPh = placeholderKg(e, si);
     const filled = { done: true, kg: r.kg || (kgPh === "BW" ? "" : kgPh), reps: r.reps || placeholderReps(e, si) };
     const more = doneN + 1 < all;
-    const secs = e.pattern && COMPOUND.has(e.pattern) ? 90 : 60;
+    // A superset rests after each round: straight on to the partner's set if it's still to do.
+    const p = partnerOf(ei);
+    const partnerNext = p != null && rows[p][si] && !rows[p][si].done;
+    const secs = p != null ? Math.max(restOf(e, ei, w.edits), restOf(exs[p], p, w.edits)) : restOf(e, ei, w.edits);
     patch((x) => ({
       ...x,
       rows: x.rows.map((rr, i) => (i !== ei ? rr : rr.map((y, j) => (j !== si ? y : { ...y, ...filled })))),
-      rest: more ? { endsAt: Date.now() + secs * 1000, total: secs, ei, si } : null,
+      rest: more && !partnerNext ? { endsAt: Date.now() + secs * 1000, total: secs, ei, si } : null,
     }));
+    if (partnerNext) window.setTimeout(() => document.getElementById(`set-${p}-${si}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
     setJustDone(`${ei}:${si}`);
     window.setTimeout(() => setJustDone(null), 800);
     if (!more) toast("Last set done. Tap Finish to save your workout.");
@@ -238,11 +248,13 @@ export function SessionPage() {
 
   const finish = async () => {
     if (!doneN) { toast("Mark at least one set as done before finishing."); return; }
-    const sets = exs.flatMap((e, ei) => e.exerciseId ? rows[ei].map((r, si) => ({ r, si })).filter(({ r }) => r.done).map(({ r, si }) => ({
+    const sets = view.flatMap((ei) => { const e = exs[ei]; return e.exerciseId ? rows[ei].map((r, si) => ({ r, si })).filter(({ r }) => r.done).map(({ r, si }) => ({
       exerciseId: e.exerciseId!, setNumber: si + 1, reps: Math.max(1, Math.round(Number(r.reps) || 1)),
       weightKg: r.kg ? Math.round(units.fromDisplay(Number(r.kg)) * 100) / 100 : 0,
-      ...(w.oneOff[ei] ? { replacesExerciseId: w.oneOff[ei].replaces.exerciseId } : {}),
-    })) : []);
+      ...(ei < planned && w.oneOff[ei] ? { replacesExerciseId: w.oneOff[ei].replaces.exerciseId } : {}),
+      ...(partnerOf(ei) != null ? { supersetGroup: groupOf(e, ei, w.edits) } : {}),
+    })) : []; });
+    const quickEdits = quickEditsLog(w, exs, planned);
     // One rating per exercise that has a logged set.
     const logged = new Set(sets.map((s) => s.exerciseId));
     const ratings = [...new Map(exs.flatMap((e, ei) => (e.exerciseId && w.ratings[ei] && logged.has(e.exerciseId) ? [[e.exerciseId, w.ratings[ei]] as const] : []))).entries()]
@@ -252,6 +264,7 @@ export function SessionPage() {
       const res = await logSession({ variables: { input: {
         templateId: session.templateId, durationMinutes: Math.max(1, Math.round(dur / 60)), sets,
         ...(ratings.length ? { ratings } : {}),
+        ...(quickEdits ? { quickEdits } : {}),
         ...(date !== today ? { startedAt: noonOn(date) } : {}),
       } } });
       const out = res.data?.logWorkoutSession;
@@ -278,6 +291,7 @@ export function SessionPage() {
         <div className="sess-top-in">
           <button type="button" className="iconbtn" aria-label="Leave workout" onClick={() => (summary ? navigate("/today") : setLeaving(true))}><X /></button>
           <div className="grow"><h2>{session.name}</h2><span className="clock">{mmss((now - w.startedAt) / 1000)}</span><span className="clock"> elapsed</span></div>
+          <button type="button" className="iconbtn qe-btn" aria-label="Quick edits" title="Quick edits" onClick={() => setQuick("edits")}><Zap /></button>
           <button type="button" className="finish" disabled={saving} onClick={() => void finish()}>Finish</button>
         </div>
         <div className="sess-prog"><i style={{ width: `${all ? (doneN / all) * 100 : 0}%` }} /></div>
@@ -285,9 +299,9 @@ export function SessionPage() {
       <div className="sess-body">
         {session.warmup.length > 0 && (
           <section className="excard">
-            <div className="excard-h"><span className="thumb"><Flame /></span><div><div className="t">Warm-up</div><div className="d">5 minutes, tick each one off</div></div><span /></div>
+            <div className="excard-h"><span className="thumb"><Flame /></span><div><div className="t">Warm-up</div><div className="d">{w.edits?.shortWarmup ? "3 minutes, the short version" : "5 minutes"}, tick each one off</div></div><span /></div>
             <div className="ess">
-              {session.warmup.map((wu, k) => (
+              {session.warmup.map((wu, k) => (w.edits?.shortWarmup && !shortWarmupItems(session.warmup.length).includes(k) ? null :
                 <button key={wu.name} type="button" className={w.warm[k] ? "on" : ""} aria-pressed={w.warm[k]} onClick={() => patch((x) => ({ ...x, warm: x.warm.map((v, i) => (i === k ? !v : v)) }))}>
                   <span className="bx"><Check /></span><span><span className="et">{wu.name}</span><span className="ed">{wu.dose}</span></span>
                 </button>
@@ -298,23 +312,29 @@ export function SessionPage() {
         {easedAfter != null && (
           <p className="hintline"><Sparkles />It's been {awayText(easedAfter)} since your last workout, so weights start at about {Math.round(returnLoadFactor(easedAfter) * 100)}% of last time. Build back up over the next 2 weeks.</p>
         )}
-        {exs.map((e, ei) => {
+        {w.edits?.saveTime && <p className="hintline"><Zap />{w.edits.saveTime.summary}</p>}
+        {view.map((ei, vi) => {
+          const e = exs[ei];
+          const partner = partnerOf(ei);
+          const firstOfPair = partner != null && view.indexOf(partner) > vi;
           const timed = /s$/.test(e.reps);
           // Swaps are offered until the first set of the exercise is ticked.
           const untouched = rows[ei].every((r) => !r.done);
           const finished = rows[ei].every((r) => r.done);
-          const swapOk = !!e.exerciseId && !!session.templateId && untouched;
+          const swapOk = ei < planned && !!e.exerciseId && !!session.templateId && untouched;
           const hasLoad = e.suggestedLoadKg != null || rows[ei].some((r) => r.kg) || e.offer?.weightKg != null;
           const offer = e.offer && !w.oneOff[ei] ? e.offer : null;
           const said = w.offers[ei];
           const ot = offer ? offerText(offer, timed, units.fmt) : null;
           return (
-            <section className="excard" key={`${ei}:${e.name}`}>
+            <Fragment key={`${ei}:${e.name}`}>
+            {firstOfPair && <p className="ss-label"><Link2 />Superset: alternate sets, rest after each round</p>}
+            <section className={`excard${partner != null ? (firstOfPair ? " ss ss-a" : " ss ss-b") : ""}`}>
               <div className="excard-h">
                 <ExerciseThumb pattern={patOf(e.name)} name={e.name} onOpen={() => sheets.guide(e.name, e.pattern)} />
                 <div>
                   <div className="t">{e.name}{e.swapped && <span className="tag swap">swap</span>}{w.oneOff[ei] && <span className="tag">Today only</span>}{e.swappedFrom && <span className="tag">Swapped</span>}</div>
-                  <div className="d">{e.sets} sets of {e.reps}{e.swapped && e.replaces ? `, replaces ${e.replaces.toLowerCase()}` : ""}</div>
+                  <div className="d">{setsOf(e, ei, w.edits)} sets of {e.reps}{e.swapped && e.replaces ? `, replaces ${e.replaces.toLowerCase()}` : ""}{ei >= planned ? ", added today" : ""}</div>
                   {untouched && (w.oneOff[ei] || e.swappedFrom) && (
                     <button type="button" className="linkbtn back-to" onClick={() => {
                       if (w.oneOff[ei]) patch((x) => ({ ...x, oneOff: without(x.oneOff, ei) }));
@@ -325,6 +345,7 @@ export function SessionPage() {
                 <span className="ex-acts">
                   {swapOk && <button type="button" className="linkbtn" onClick={() => setSwapAt(ei)}><Repeat />Swap</button>}
                   <button type="button" className="linkbtn" onClick={() => sheets.guide(e.name, e.pattern)}><Info />How</button>
+                  <button type="button" className="iconbtn ex-more" aria-label={`More for ${e.name}`} onClick={() => setQuick(ei)}><MoreHorizontal /></button>
                 </span>
               </div>
               {offer && ot && (offer.kind === "GOAL" ? (
@@ -383,8 +404,9 @@ export function SessionPage() {
                   </div>
                 </div>
               )}
-              {ei === 0 && <p className="hintline"><Sparkles />Rate each exercise when you finish it. Next time we'll suggest whether to go up.</p>}
+              {vi === 0 && <p className="hintline"><Sparkles />Rate each exercise when you finish it. Next time we'll suggest whether to go up.</p>}
             </section>
+            </Fragment>
           );
         })}
         {challenges.map(({ challenge: c }) => (
@@ -397,7 +419,10 @@ export function SessionPage() {
             <div className="ch-ex">{c.exercises.map((e) => <div key={e.exerciseId}><span>{e.name}</span><span>{e.sets} × {e.reps}</span></div>)}</div>
           </section>
         ))}
-        <div className="btnrow"><button type="button" className="ghost" onClick={() => sheets.activity("", date)}><Plus />Add activity</button></div>
+        <div className="btnrow">
+          <button type="button" className="ghost" onClick={() => setQuick("add")}><CirclePlus />Add exercise</button>
+          <button type="button" className="ghost" onClick={() => sheets.activity("", date)}><Plus />Add activity</button>
+        </div>
       </div>
       {rest && !restSeen && (
         <button type="button" className="restpill" aria-label={`Rest, ${mmss(restLeft)} left. Show the exercise.`}
@@ -415,6 +440,15 @@ export function SessionPage() {
               onCycle={() => patch((x) => ({ ...x, oneOff: without(x.oneOff, swapAt), offers: without(x.offers, swapAt) }))}
               onDone={() => setSwapAt(null)} />
           );
+        })()}
+      </Sheet>
+      <Sheet open={quick !== null} onClose={() => setQuick(null)} label="Quick edits">
+        {quick !== null && (() => {
+          const apply = (next: ActiveWorkout, message: string) => { patch(() => next); toast(message); };
+          const props = { session, w, exs, onApply: apply, onDone: () => setQuick(null) };
+          if (quick === "edits") return <QuickEditsSheet {...props} />;
+          if (quick === "add") return <AddExerciseSheet {...props} />;
+          return <ExerciseMenuSheet {...props} ei={quick} />;
         })()}
       </Sheet>
       <Sheet open={!!challenge} onClose={() => setChallenge(null)} label="Club challenge">

@@ -24,7 +24,9 @@ import {
   type WorkoutSessionRow,
   type WorkoutTemplateExerciseRow,
   type WorkoutTemplateRow,
+  type QuickEditsLog,
 } from "./tracking.repository.js";
+import { deleteBodyCheck, listBodyChecks, saveBodyCheck, type BodyCheckInput } from "./body.service.js";
 import { countSessionsThisWeek, logActivity, logWeight, logWorkoutSession, type LogActivityInput } from "./tracking.service.js";
 
 // NOTE on N+1 queries below: field resolvers fetch related rows individually
@@ -33,6 +35,8 @@ import { countSessionsThisWeek, logActivity, logWeight, logWorkoutSession, type 
 
 export const trackingResolvers = {
   Query: {
+    bodyChecks: (_p: unknown, args: { from?: string | null; to?: string | null }, ctx: GraphQLContext) =>
+      listBodyChecks(requireUser(ctx).id, args.from, args.to),
     weightHistory: (_p: unknown, args: { limit: number }, ctx: GraphQLContext) =>
       listWeightHistory(requireUser(ctx).id, args.limit),
 
@@ -67,6 +71,8 @@ export const trackingResolvers = {
   },
 
   Mutation: {
+    saveBodyCheck: (_p: unknown, args: { input: BodyCheckInput }, ctx: GraphQLContext) => saveBodyCheck(requireUser(ctx).id, args.input),
+    deleteBodyCheck: (_p: unknown, args: { id: string }, ctx: GraphQLContext) => deleteBodyCheck(requireUser(ctx).id, args.id),
     logWeight: (
       _p: unknown,
       args: { input: { weightKg: number; bodyFatPercent?: number; recordedAt?: string } },
@@ -99,8 +105,9 @@ export const trackingResolvers = {
           notes?: string | null;
           shareToClubs?: boolean;
           startedAt?: string | null;
-          sets: { exerciseId: string; setNumber: number; reps: number; weightKg: number; rpe?: number; replacesExerciseId?: string | null }[];
+          sets: { exerciseId: string; setNumber: number; reps: number; weightKg: number; rpe?: number; replacesExerciseId?: string | null; supersetGroup?: number | null }[];
           ratings?: { exerciseId: string; ease: "EASY" | "OKAY" | "HARD" }[] | null;
+          quickEdits?: QuickEditsLog | null;
         };
       },
       ctx: GraphQLContext,

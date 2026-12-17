@@ -757,7 +757,7 @@ button.li:hover .t{text-decoration:underline;text-underline-offset:3px;text-deco
   .bf .opt{scroll-snap-align:start}
   .week{gap:5px}
   .wd{padding:12px 2px}
-  .cta{flex:1;min-width:0}
+  .cta{flex:1 1 auto;min-width:0}
   .hint{display:none}
   .wlist{grid-template-columns:1fr}
   .wlist div{padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:baseline}
@@ -1228,3 +1228,89 @@ p.offer.goal svg{width:14px;height:14px}
   .b3-main{grid-template-columns:1fr}
   .b3-stage{height:62vh}
 }
+
+/* Weekly check-in card on Today (README "Weekly check-ins, quick edits and body checks"). */
+.weekly .k{font-size:12.5px;color:var(--ink-3);font-weight:600;margin:0 0 4px}
+.weekly h3{margin:0 0 12px}
+.wk-facts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.wk-facts span{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:var(--r-pill);border:1px solid var(--line);font-size:12.5px;color:var(--ink-3)}
+.wk-facts span svg{width:14px;height:14px}
+.wk-facts span.on{background:var(--sage);border-color:transparent;color:var(--ink)}
+.wk-eat{margin:14px 0 4px}
+.wk-eat .help{margin:0 0 8px}
+.weekly .row.wk-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.wk-close{margin:12px 0 0;font-size:12px;color:var(--ink-3)}
+.weekly a.ghost{color:inherit;text-decoration:none}
+
+/* Quick edits (README "Weekly check-ins, quick edits and body checks", section 2). */
+.qe-btn svg{width:18px;height:18px}
+.qe-tabs{display:flex;width:100%;margin:6px 0 14px}
+.qe-tabs button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 8px;min-width:0}
+.qe-tabs button svg{width:15px;height:15px;flex:none}
+.qe-body{display:flex;flex-direction:column;gap:12px}
+.qe-body .help{margin:0}
+.qe-body .chip small{font-weight:400;opacity:.75;margin-left:2px}
+.qe-preview{border:1px solid var(--line);border-radius:16px;padding:14px;background:var(--sunk)}
+.qe-preview p{margin:0 0 10px;font-size:14px;line-height:1.45}
+.qe-preview .cta{width:100%;margin-top:4px}
+.qe-undo{align-self:flex-start}
+.qe-list{display:flex;flex-direction:column;gap:8px}
+.qe-row{display:grid;gap:6px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.qe-row .from{font-size:12.5px;color:var(--ink-3);text-decoration:line-through}
+.qe-row select{width:100%;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:600}
+.qe-search{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:var(--r-pill);border:1.5px solid var(--line);margin:8px 0 12px}
+.qe-search svg{width:16px;height:16px;color:var(--ink-3);flex:none}
+.qe-search input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:var(--ink);outline:none}
+.qe-groups{margin-bottom:12px}
+.qe-add{max-height:46vh;overflow:auto}
+.qe-add .opt .t small{display:block;font-weight:400;font-size:12.5px;color:var(--ink-3);margin-top:2px}
+.qe-remove{margin-top:12px}
+.ex-more{width:32px;height:32px}
+.ex-more svg{width:16px;height:16px}
+/* A superset: the pair sits together with a rail on the left. */
+.ss-label{display:flex;align-items:center;gap:6px;margin:6px 0 -4px 4px;font-size:12.5px;font-weight:600;color:var(--ink-3)}
+.ss-label svg{width:14px;height:14px}
+.excard.ss{border-left:3px solid var(--lime)}
+.excard.ss-a{border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.excard.ss-b{border-top-left-radius:6px;border-top-right-radius:6px;margin-top:-8px}
+.ex.ss{border-left:3px solid var(--lime);padding-left:10px}
+.ex.ss-a{border-bottom:0}
+.tag.ss-tag{background:var(--lime);color:var(--lime-ink)}
+@media (max-width:560px){ .excard-h .ex-acts .ex-more{width:28px;height:28px} }
+.opts.chips.qe-groups{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.qe-groups .chip{flex:none}
+
+/* Body checks (README "Weekly check-ins, quick edits and body checks", section 3). */
+.bc-date{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 6px;font-weight:600;font-size:14px}
+.bc-date input{font:inherit;padding:8px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink)}
+.bc-poses{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 16px}
+.bc-poses .bc-ph{aspect-ratio:3/4;min-height:0;display:grid;place-items:center}
+.bc-poses .bc-ph>svg{width:22px;height:22px;color:var(--ink-3)}
+.bc-field{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}
+.bc-field label{font-weight:600;font-size:14px}
+.bc-field label small{display:block;font-weight:400;font-size:12px;color:var(--ink-3);margin-top:2px}
+.bc-in{display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;background:var(--card)}
+.bc-in input{flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:16px;padding:11px 0;color:var(--ink);outline:none}
+.bc-in span{font-size:13px;color:var(--ink-3)}
+.bc-in:focus-within{border-color:var(--ink-3)}
+.bc-fat{border:1px solid var(--line);border-radius:16px;padding:14px;margin:4px 0 12px}
+.bc-fat-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.bc-fat-h span{font-size:13px;color:var(--ink-3)}
+.bc-seg{display:flex;width:100%;margin-bottom:12px}
+.bc-seg button{flex:1}
+.bc-visual{display:flex;flex-direction:column;gap:10px}
+.bc-figure{display:grid;place-items:center;height:150px}
+.bc-figure svg{height:150px;width:auto}
+.bc-visual input[type=range]{width:100%;accent-color:var(--lime)}
+.bc-visual .help,.bc-tape .help{margin:0}
+.bc-more{margin:0 0 10px}
+.bc-more svg{transition:transform .2s}
+.bc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.bc-del{margin:12px auto 0;display:flex}
+.bc-del.armed{color:var(--danger,#e5484d)}
+.bc-list{margin-top:16px}
+.bc-row{display:grid;grid-template-columns:1fr auto 16px;gap:10px;align-items:center;width:100%;padding:11px 0;border-top:1px dashed var(--line);text-align:left;font-size:14px}
+.bc-row .d{font-weight:600;display:flex;gap:8px;align-items:center}
+.bc-row .v{color:var(--ink-3);font-size:13px}
+.bc-row svg{width:16px;height:16px;color:var(--ink-3)}
+.statrow + .photos,.statrow + .ph-h{margin-top:14px}

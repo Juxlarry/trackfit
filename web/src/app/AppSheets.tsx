@@ -29,6 +29,7 @@ import { ChallengeProof } from "./clubs/ChallengeProof";
 import { useMyChallenges } from "./clubs/challengeHooks";
 import { challengeRule } from "../lib/clubFormat";
 import { REFETCH_LOGS, readFlags, sessionOn, sessionsByDate, swapsFor, weekDates, writeFlags } from "./planUtil";
+import { plannedMinutes } from "./quickWorkout";
 
 export const ACT_ICON: Record<string, LucideIcon> = {
   WALK: Footprints, RUN: Activity, CYCLE: Bike, SWIM: Waves, HIKE: Mountain, ROW: Ship, SKIP: Repeat, FOOTBALL: Trophy, BASKETBALL: Trophy,
@@ -476,7 +477,7 @@ function PreviewSheet({ session, date, onGuide, onDone, onSeen }: {
     <>
       <p className="sh-k">{dayLabel(date)}</p>
       <h3>{session.name}</h3>
-      <p>{session.warmup.length ? "5 min warm-up, then " : ""}{session.exercises.length} exercises. About {plan?.profile.sessionMinutes ?? 45} minutes. Tap a picture to see how it's done.</p>
+      <p>{session.warmup.length ? "5 min warm-up, then " : ""}{live.exercises.length} exercises. About {plannedMinutes(live)} minutes. Tap a picture to see how it's done.</p>
       <div className="exlist" style={{ display: "block" }}>
         <ExerciseList warmup={live.warmup} exercises={live.exercises} onGuide={onGuide}
           onSwap={session.templateId ? (e) => setSwapFor({ exerciseId: e.exerciseId!, name: e.name }) : undefined}

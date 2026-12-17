@@ -1,4 +1,4 @@
-import { addDaysIso, daysBetween, sessionOnDate, weekdayOf } from "../planning/engine/index.js";
+import { WEEKLY_WEEKS, addDaysIso, daysBetween, sessionOnDate, weekdayOf, weeklyCheckinOpensOn } from "../planning/engine/index.js";
 import { listActiveSessions, listScheduleSwaps, type ScheduleSwapRow } from "../planning/planning.repository.js";
 import {
   claimReminder, listReminderCandidates, reminderFacts, releaseReminder, type ReminderCandidate, type ReminderFacts, type ReminderKind, type ReminderPrefsRow,
@@ -15,7 +15,12 @@ import { pushPublicKey, sendPushToUser, type PushMessage } from "./push.js";
  *    plan days 1 to 39, unless they've already weighed in that day (README
  *    "Weigh-ins that are easy to find"). Days 40-42 belong to the check-in.
  *    On days 14 and 35 it also says the Week 3 / Week 6 photo slot is open,
- *    so that morning is one notification.
+ *    so that morning is one notification. On the day a weekly check-in opens
+ *    (plan days 7, 14, 21, 28, 35) it also says the check-in is ready.
+ *  - WEEKLY_CHECKIN at the weigh-in time (07:30 with weigh-ins off) on the day
+ *    a weekly check-in opens, only when the weigh-in reminder isn't going out
+ *    (README "Weekly check-ins, quick edits and body checks"). Always on, like
+ *    the week-6 check-in.
  *  - PROGRESS_PHOTO on days 14 and 35 (at the weigh-in time, or 07:30 with
  *    weigh-ins off), only when the weigh-in reminder is off or not needed. Either one skips the photo when that
  *    slot already holds a photo from this cycle (tracking.progress_photos).
@@ -69,6 +74,11 @@ const weighMinutes = (p: ReminderPrefs) => (p.weighIn ? toMinutes(p.weighInTime)
 /** Day of an unbroken 42-day cycle, counted back from its last day (day 41). */
 const checkinDay = (endDate: string, date: string) => 41 + daysBetween(endDate, date);
 const weighDay = (day: number) => day >= WEIGH_IN_FIRST_DAY && day <= WEIGH_IN_LAST_DAY;
+/** The weekly check-in (1-5) that opens on this date, if any. Counts back from endDate, like the check-in days. */
+export function weeklyOpening(endDate: string, date: string): number | null {
+  for (let w = 1; w <= WEEKLY_WEEKS; w++) if (weeklyCheckinOpensOn(endDate, w) === date) return w;
+  return null;
+}
 
 export interface ReminderPlan {
   reminderTime: string | null;
@@ -121,17 +131,26 @@ export function dueReminders(plan: ReminderPlan, now: LocalNow, facts: ReminderF
     const weigh = plan.prefs.weighIn && weighDay(day) && !facts.weighedToday;
     const slot = PHOTO_DAYS[day];
     const photo = plan.prefs.progressPhotos && slot && !facts.photosThisCycle.includes(slot) ? slot : undefined;
+    const weekly = weeklyOpening(plan.endDate, now.date);
+    const checkLine = weekly ? ` Then open Today for your week ${weekly} check-in.` : "";
     if (weigh) {
       due.push({
         kind: "WEIGH_IN",
         msg: photo
-          ? { title: `Weigh-in day, and your ${photo} photo`, body: "Weigh in before breakfast, then take your photo in the same spot and light as Day 1.", url: "/progress", tag: `weigh-${now.date}` }
-          : { title: "Morning weigh-in", body: "Step on the scale before breakfast, after the bathroom. It keeps your 7-day average honest.", url: "/today?weigh=1", tag: `weigh-${now.date}` },
+          ? { title: weekly ? `Weigh-in, ${photo} photo and week ${weekly} check-in` : `Weigh-in day, and your ${photo} photo`, body: `Weigh in before breakfast, then take your photo in the same spot and light as Day 1.${checkLine}`, url: "/progress?check=1", tag: `weigh-${now.date}` }
+          : weekly
+            ? { title: `Weigh-in, then your week ${weekly} check-in`, body: "Step on the scale before breakfast, then see what this week means for your calories.", url: "/today?weigh=1", tag: `weigh-${now.date}` }
+            : { title: "Morning weigh-in", body: "Step on the scale before breakfast, after the bathroom. It keeps your 7-day average honest.", url: "/today?weigh=1", tag: `weigh-${now.date}` },
+      });
+    } else if (weekly) {
+      due.push({
+        kind: "WEEKLY_CHECKIN",
+        msg: { title: `Your week ${weekly} check-in is ready`, body: photo ? `See how the week went for your calories, and take your ${photo} photo.` : "See how the week went and whether your calories should change. One tap.", url: "/today", tag: `weekly-${now.date}` },
       });
     } else if (photo) {
       due.push({
         kind: "PROGRESS_PHOTO",
-        msg: { title: `Your ${photo} photo slot is open`, body: "Same spot, same light as Day 1. It takes 30 seconds.", url: "/progress", tag: `photo-${now.date}` },
+        msg: { title: `Your ${photo} photo slot is open`, body: "Same spot, same light as Day 1. It takes 30 seconds.", url: "/progress?check=1", tag: `photo-${now.date}` },
       });
     }
   }
@@ -162,7 +181,7 @@ export function dueReminders(plan: ReminderPlan, now: LocalNow, facts: ReminderF
 function maybeDue(c: ReminderCandidate, now: LocalNow): boolean {
   const day = daysBetween(c.startDate, now.date);
   if (inWindow(now.minutes, EVE_MINUTES) && day < 7) return true;
-  if (inWindow(now.minutes, weighMinutes(c.prefs)) && ((c.prefs.weighIn && weighDay(day)) || (c.prefs.progressPhotos && PHOTO_DAYS[day]))) return true;
+  if (inWindow(now.minutes, weighMinutes(c.prefs)) && ((c.prefs.weighIn && weighDay(day)) || (c.prefs.progressPhotos && PHOTO_DAYS[day]) || weeklyOpening(c.endDate, now.date))) return true;
   if (inWindow(now.minutes, MORNING_MINUTES) && CHECKIN_DAYS.includes(checkinDay(c.endDate, now.date))) return true;
   if (inWindow(now.minutes, MISSED_MINUTES) && c.prefs.missedSession && day >= 1 && now.date <= addDaysIso(c.endDate, 1)) return true;
   return !!c.reminderTime && inWindow(now.minutes, toMinutes(c.reminderTime)) && now.date >= c.startDate && now.date <= c.endDate;

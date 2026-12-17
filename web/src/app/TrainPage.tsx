@@ -19,6 +19,7 @@ import { Sheet } from "../components/ui/Sheet";
 import { useActiveWorkout } from "../lib/activeWorkout";
 import { isMoved, sessionOn, sessionsByDate, weekDates } from "./planUtil";
 import { useCycle } from "../hooks/useCycle";
+import { plannedMinutes } from "./quickWorkout";
 
 const PROG: [string, string][] = [
   ["Week 1", "Find your working weights. Stop each set with 2 to 3 reps left."], ["Week 2", "Same weights, add 1 to 2 reps per set."],
@@ -98,7 +99,7 @@ export function TrainPage() {
                     <div className="day">{DAYS[k]}<b>{dayOfMonth(date)}</b></div>
                     <div>
                       <div className="nm">{s.name}{isMoved(plan, date) && <span className="tag">Moved</span>}{swaps > 0 && <span className="tag swap">{swaps} swap{swaps > 1 ? "s" : ""}</span>}</div>
-                      <div className="meta">{s.warmup.length ? "Warm-up, " : ""}{s.exercises.length} exercises, {plan.profile.sessionMinutes} min</div>
+                      <div className="meta">{s.warmup.length ? "Warm-up, " : ""}{s.exercises.length} exercises, about {plannedMinutes(s)} min</div>
                     </div>
                     <span className="acts-r">
                       {act}

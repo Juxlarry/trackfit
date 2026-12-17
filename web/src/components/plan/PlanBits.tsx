@@ -31,6 +31,8 @@ export function AdaptationList({ items }: { items: { icon: string; text: string 
 interface ExerciseLike {
   name: string; pattern: string | null; sets: number; reps: string; swapped: boolean; replaces: string | null;
   exerciseId?: string | null; swappedFrom?: { exerciseId: string; name: string } | null;
+  /** Superset group in the session; partners sit together (README "Weekly check-ins, quick edits and body checks"). */
+  superset?: number | null;
 }
 
 /** Warm-up block + exercise rows with animated form thumbnails. */
@@ -50,14 +52,16 @@ export function ExerciseList({ warmup, exercises, onGuide, onSwap, onReset }: {
           <ul>{warmup.map((w) => <li key={w.name}><span>{w.name}</span><span>{w.dose}</span></li>)}</ul>
         </div>
       )}
-      {exercises.map((e) => {
+      {exercises.map((e, k) => {
         const pat = patOf(e.name);
+        const pairStart = e.superset != null && exercises[k + 1]?.superset === e.superset;
+        const inPair = e.superset != null && (pairStart || exercises[k - 1]?.superset === e.superset);
         return (
-          <div className="ex" key={e.name}>
+          <div className={`ex${inPair ? " ss" : ""}${pairStart ? " ss-a" : ""}`} key={e.name}>
             <span className="exn">
               <ExerciseThumb pattern={pat} name={e.name} onOpen={() => onGuide(e.name, pat)} />
               <span>
-                {e.name}{e.swapped && <span className="tag swap" title={e.replaces ? `Replaces ${e.replaces}` : undefined}>swap</span>}
+                {e.name}{inPair && <span className="tag ss-tag" title="Alternate sets with the exercise next to it, rest after each round">Superset</span>}{e.swapped && <span className="tag swap" title={e.replaces ? `Replaces ${e.replaces}` : undefined}>swap</span>}
                 {e.swappedFrom && <span className="tag">Swapped</span>}
                 {(onSwap || (onReset && e.swappedFrom)) && e.exerciseId && (
                   <span className="ex-swap">

@@ -19,6 +19,7 @@ import { ACT_ICON, useSheets } from "./AppSheets";
 import { CYCLE_DAYS, SLOT_LABEL, awayText, checkinIsOpen, checkinText, firstSessionFrom, musclesFor, readFlags, sessionOn, sessionsByDate, weekDates, writeFlags } from "./planUtil";
 import { TodayRoutines } from "./clubs/Routines";
 import { ChallengePopup, TodayChallenges } from "./clubs/Challenges";
+import { WeeklyCheckinCard } from "./WeeklyCheckin";
 
 export function Peek({ pattern }: { pattern: string | null }) {
   const p = pattern ?? "squat";
@@ -254,6 +255,7 @@ export function TodayPage() {
       <div className="agrid">
         <div className="acol">
           {hero}
+          <WeeklyCheckinCard programId={plan.programId} today={today} />
           {wQ.data && !weighedToday && (
             <button type="button" className="weigh-card fadein" onClick={sheets.weighIn}>
               <span className="ic"><Scale /></span>

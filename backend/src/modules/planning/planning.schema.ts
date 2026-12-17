@@ -139,6 +139,8 @@ export const planningTypeDefs = /* GraphQL */ `
     offer: ProgressionOffer
     "In a check-in preview: last cycle's exercise this one replaces for variety."
     rotatedFrom: String
+    "Superset group within the session (1, 2, …): partners share it and alternate sets. Null for straight sets."
+    superset: Int
   }
   type PlannedSession {
     "Generated workout template id (present on saved plans, null in previews)."
@@ -206,6 +208,8 @@ export const planningTypeDefs = /* GraphQL */ `
     targetWeightKg: Float
     startWeightKg: Float!
     heightCm: Float!
+    "For the body-check tape method, which differs by sex."
+    sex: Sex!
     sessionMinutes: Int!
     sleepHours: Float!
     equipment: Equipment!
@@ -263,6 +267,26 @@ export const planningTypeDefs = /* GraphQL */ `
     sameMovement: Boolean!
     "One line, e.g. Same movement, dumbbells instead of a barbell."
     reason: String!
+    suggestedLoadKg: Float
+  }
+  "Quick edits, Equipment unavailable: one planned exercise that needs missing kit."
+  type EquipmentSwapChoice {
+    "The planned exercise (in the workout's template)."
+    exerciseId: ID!
+    name: String!
+    "Best swap without the missing kit; null = skip it today."
+    to: ExerciseSwapOption
+    "Every option without it, best first."
+    options: [ExerciseSwapOption!]!
+  }
+  "Quick edits, Add exercise: a library exercise this member can add today."
+  type AddableExercise {
+    exerciseId: ID!
+    name: String!
+    equipment: String!
+    "What it trains, e.g. chestPress, row, biceps, core (README Exercise swaps)."
+    family: String!
+    pattern: String
     suggestedLoadKg: Float
   }
   type ExerciseSwapChoices {
@@ -377,7 +401,10 @@ export const planningTypeDefs = /* GraphQL */ `
     targetWeightKg: Float
     results: CycleResults!
     eatingLog: EatingLog!
+    "Waist (cm) and body-fat (points) change across the cycle's body checks; null with fewer than two."
+    body: BodyChange!
   }
+  type BodyChange { waistCm: Float bodyFatPct: Float }
   type CycleChange { icon: String! title: String! why: String! }
   type CyclePreview {
     changes: [CycleChange!]!
@@ -397,6 +424,49 @@ export const planningTypeDefs = /* GraphQL */ `
     keep: [String!]
   }
 
+  enum WeeklyCheckinStatus { NOT_ENOUGH HOLD OFFER }
+  "An answered weekly check-in: an offer applied or kept."
+  type WeeklyCheckinAnswer {
+    week: Int!
+    changeKg: Float
+    "The change that was offered."
+    deltaKcal: Int!
+    applied: Boolean!
+    eating: EatingAdherence
+    kcalBefore: Int!
+    kcalAfter: Int!
+  }
+  "The weekly nutrition check-in (README Weekly check-ins, quick edits and body checks)."
+  type WeeklyCheckin {
+    cycleNumber: Int!
+    "Week of the cycle it looks back on, 1-5."
+    week: Int!
+    opensOn: String!
+    closesOn: String!
+    status: WeeklyCheckinStatus!
+    "Distinct days with a weigh-in, and days with 2+ meals logged, in the week."
+    weighIns: Int!
+    eatingDays: Int!
+    missingWeighIns: Int!
+    missingEatingDays: Int!
+    avgKg: Float
+    "Weekly change in kg against the comparison week."
+    changeKg: Float
+    "Signed weekly change the plan aims for."
+    plannedKg: Float!
+    "Average logged intake on the logged days."
+    intakeKcal: Int
+    "Change offered (0 unless status is OFFER)."
+    deltaKcal: Int!
+    currentKcal: Int!
+    newKcal: Int!
+    headline: String!
+    reason: String!
+    "This week's answer, once given."
+    answered: WeeklyCheckinAnswer
+    history: [WeeklyCheckinAnswer!]!
+  }
+
   "One 6-week cycle. A check-in can start the next one before endDate."
   type CycleSpan {
     cycleNumber: Int!
@@ -408,10 +478,16 @@ export const planningTypeDefs = /* GraphQL */ `
   extend type Query {
     "Every cycle so far, oldest first (photo history on Progress)."
     myCycles: [CycleSpan!]!
+    "Quick edits: swaps for this workout's exercises that need missing equipment. locked: planned exercise ids with ticked sets; inSession: other exercise names in today's workout."
+    equipmentSwaps(templateId: ID!, missing: [String!]!, locked: [ID!], inSession: [String!]): [EquipmentSwapChoice!]!
+    "Quick edits: library exercises this member can add to this workout."
+    addableExercises(templateId: ID!, inSession: [String!]): [AddableExercise!]!
     "What a planned exercise can be swapped for (README Exercise swaps)."
     exerciseSwapOptions(templateId: ID!, exerciseId: ID!, only: SwapFilter = ANY): ExerciseSwapChoices!
     "The week-6 check-in for the active cycle. today is the caller's local date (YYYY-MM-DD)."
     cycleCheckin(today: String!): CycleCheckin
+    "The weekly check-in open today (plan days 7, 14, 21, 28, 35, for 3 days), or null. today is the caller's local date."
+    weeklyCheckin(today: String!): WeeklyCheckin
     "What the next cycle would look like with these answers. Nothing is saved. details: the fine-tune answers, for a quick start user who never gave them."
     previewNextCycle(today: String!, answers: CheckinAnswersInput!, details: TrainingDetailsInput): CyclePreview!
     "Generates a plan without saving it. No sign-in needed (used before sign-up and by the mobile app)."
@@ -445,6 +521,8 @@ export const planningTypeDefs = /* GraphQL */ `
     resetWeekSchedule(date: String!): ActivePlan!
     "Closes the cycle and builds the next one from the check-in. Returns the new plan."
     completeCheckin(today: String!, answers: CheckinAnswersInput!, startDate: String!, details: TrainingDetailsInput): ActivePlan!
+    "Apply or keep this week's offer. eating: the optional 'How did eating go?' answer; HARD never cuts."
+    answerWeeklyCheckin(today: String!, week: Int!, apply: Boolean!, eating: EatingAdherence): WeeklyCheckin!
     "HH:MM 24-hour, or null to turn reminders off."
     setWorkoutReminder(time: String): ActivePlan!
   }

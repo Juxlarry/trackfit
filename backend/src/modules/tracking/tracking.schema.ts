@@ -114,6 +114,8 @@ export const trackingTypeDefs = /* GraphQL */ `
     rpe: Float
     "A one-off exercise swap: the planned exercise (in this session's template) this set replaces."
     replacesExerciseId: ID
+    "Sets done as a superset share a group number (1, 2, …) within the workout."
+    supersetGroup: Int
   }
 
   input LogWorkoutSessionInput {
@@ -126,6 +128,21 @@ export const trackingTypeDefs = /* GraphQL */ `
     sets: [SetLogInput!]!
     "How each exercise felt (README, Exercise ease). Optional; one per exercise with a logged set."
     ratings: [ExerciseRatingInput!]
+    "Today-only changes from Quick edits. Trimmed exercises are left out of progression."
+    quickEdits: QuickEditsInput
+  }
+
+  "What Quick edits changed in this workout (README Weekly check-ins, quick edits and body checks)."
+  input QuickEditsInput {
+    "The time chosen with Save time."
+    minutes: Int
+    "Exercises Save time took a set off (they neither count as steady nor reset progression)."
+    trimmedExerciseIds: [ID!]
+    droppedExerciseIds: [ID!]
+    removedExerciseIds: [ID!]
+    addedExerciseIds: [ID!]
+    "Equipment marked missing: Barbell, Bench, Cable, Machine, Dumbbell or Band."
+    missingEquipment: [String!]
   }
 
   enum Ease { EASY OKAY HARD }
@@ -182,7 +199,44 @@ export const trackingTypeDefs = /* GraphQL */ `
     savedAt: String!
   }
 
+  enum BodyFatMethod {
+    "The illustrated slider."
+    VISUAL
+    "US Navy tape method: waist and neck (and hips for women), with your height."
+    NAVY
+  }
+  "A body check (README Weekly check-ins, quick edits and body checks): one per day. Photos live in Firebase Storage."
+  type BodyCheck {
+    id: ID!
+    checkedOn: String!
+    cycleNumber: Int
+    "Day 1, Week 3 or Week 6 when within 3 days of it; its photos are that slot's. Null for an extra entry."
+    slot: String
+    bodyFatPct: Float
+    method: BodyFatMethod
+    waistCm: Float
+    neckCm: Float
+    hipCm: Float
+    chestCm: Float
+    armCm: Float
+    thighCm: Float
+  }
+  input BodyCheckInput {
+    checkedOn: String!
+    method: BodyFatMethod
+    "With VISUAL: the slider's value. With NAVY it's worked out from the measurements."
+    bodyFatPct: Float
+    waistCm: Float
+    neckCm: Float
+    hipCm: Float
+    chestCm: Float
+    armCm: Float
+    thighCm: Float
+  }
+
   extend type Query {
+    "Body checks, newest first."
+    bodyChecks(from: String, to: String): [BodyCheck!]!
     weightHistory(limit: Int = 90): [WeightEntry!]!
     exercises(search: String): [Exercise!]!
     workoutTemplates: [WorkoutTemplate!]!
@@ -194,6 +248,9 @@ export const trackingTypeDefs = /* GraphQL */ `
   }
 
   extend type Mutation {
+    "Saves the day's body check; saving the same day again replaces it."
+    saveBodyCheck(input: BodyCheckInput!): BodyCheck!
+    deleteBodyCheck(id: ID!): Boolean!
     logWeight(input: LogWeightInput!): WeightEntry!
     createWorkoutTemplate(input: CreateWorkoutTemplateInput!): WorkoutTemplate!
     logWorkoutSession(input: LogWorkoutSessionInput!): WorkoutSession!

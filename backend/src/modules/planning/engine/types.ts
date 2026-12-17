@@ -119,6 +119,8 @@ export interface PlannedExercise {
   replaces: string | null;
   /** Last cycle's exercise in this slot, when the new cycle rotated it for variety. */
   rotatedFrom?: string | null;
+  /** Superset group within the session (1, 2, …); partners share it. Absent when not in one. */
+  superset?: number | null;
 }
 
 /** How a cycle's week differs from a fresh one (set by the week-6 check-in). */
