@@ -170,8 +170,9 @@ All free tiers, no card on file:
    ```bash
    cd web
    npm run build
-   firebase deploy --only hosting --project <project-id>
+   firebase deploy --only hosting,storage --project <project-id>
    ```
+   `storage` publishes `web/storage.rules`. Deploy it whenever that file changes (body checks added Side, Back and `checks/` paths), or photo uploads to the new paths are refused.
    The production build refuses to run if `VITE_DEV_AUTH_BYPASS` is `"true"` or any of these values is missing. Your local `.env` would otherwise leak into the build. `<project-id>.web.app` is already an authorised domain for sign-in. Add any custom domain under Authentication > Settings.
 5. **Smoke test.** On your phone, open the `web.app` link, sign up with a real email, finish onboarding and log one workout.
 6. **Reminders.** Workout reminders are push notifications sent by a job on the API.
@@ -495,6 +496,51 @@ Each step is a separate commit:
     - a superset round (no rest after the first exercise, rest after its partner);
     - Finish, with `quick_edits` and `superset_group` saved;
     - plan supersets on a 45-minute dumbbell plan in the preview.
+
+### Body checks as built (step 5 of 5)
+
+- **Engine:** `engine/body.ts`.
+  - `navyBodyFat` uses the Hodgdon and Beckett metric form; women need hips too. It returns null for nonsense, such as a waist not above the neck or a result outside 3-60%.
+  - `visualLevel` uses the same five 5-point bands onboarding shows (men from 10%, women from 18%).
+  - `slotFor` applies the 3-day slot window, `bodyCheckIssue` checks limits, and `bodyChange` gives the change across a span.
+- **Database:** `tracking.body_checks` (`sql/021_body_checks.sql`), one per member per day. Saving a day again replaces it.
+- **The server decides placement.** It sets the cycle and slot from the member's cycles, and works out a tape (NAVY) estimate itself from the height and sex on file. A VISUAL estimate has to fall within the slider's range.
+- **API:**
+  - `bodyChecks(from, to)`, `saveBodyCheck` and `deleteBodyCheck`;
+  - `CycleCheckin.body` gives the waist and body-fat change across the cycle;
+  - `PlanProfile.sex` is new, for the tape method's live preview.
+- **Photos** (`lib/media.ts`):
+  - **No files move.** A slot's Front photo stays at the slot's old path, so every photo saved before this is that slot's Front. Side and Back sit beside it (`week-3-side`, `week-3-back`).
+  - Extra checks use `progress/checks/{date}-{pose}`.
+  - `listMedia` returns Front only unless asked for other poses, so the 3D board and welcome page are unchanged.
+  - `web/storage.rules` allows the new paths, so it has to be deployed with hosting (step 4 of Deploying).
+- **The sheet** (`app/BodyCheck.tsx`):
+  - date (any day in the last 2 years);
+  - Front, Side and Back tiles;
+  - waist;
+  - body fat, from **Visual** (the onboarding figure follows the slider) or **Tape measure** (neck, and hips for women, with a live estimate);
+  - **More measurements** (chest, arm, thigh), in cm or inches by the member's units.
+
+  Photos picked are held until **Save**, then uploaded to the slot or the extra path the API returned. Deleting an extra check deletes its photos. Deleting a slot check keeps the slot's photos, because they're the cycle's photos.
+- **Progress:** the photos card is now **Body checks**:
+  - latest waist and body fat, with the change this cycle;
+  - the three slot tiles, which open that slot's check and show how many poses it has;
+  - **Add body check**, a list of recent checks, and compare by pose;
+  - photo-day pushes open `/progress?check=1`, straight into today's check.
+- **Week-6 check-in:** the results show the waist and body-fat change when the cycle has two checks with them. The Week 6 note links straight to the body check.
+- **Not done, and why:**
+  - `tracking.progress_photos` didn't gain a pose column. Reminders only need to know a slot has its Front photo, which they already track.
+  - Today has no photo card to change. Photo reminders arrive as pushes, which now open the body check.
+- **Found while building:** after a save, two photo reloads could overlap, and the stale one (from before the new check existed) could finish last and hide the new photos. Only the newest load's result is kept now.
+- **Checked:**
+  - **Tests:** 4 engine tests (Navy against worked examples, slider bands, slot windows, limits and change) and an integration test (slots, Navy from height, waist-only, replace on the same day, refused entries, another member can't delete, the check-in's change). 135 unit and 54 integration tests pass.
+  - **Browser:** a headless Chromium run at 390 px wide, dark mode, in dev mode with photos stored on the device:
+    - a Week 3 check with a Front photo, waist and tape estimate (20.4%);
+    - an extra check a week earlier with a Side photo and a visual estimate (27%);
+    - the card's stats (waist −2 cm this cycle) and list;
+    - reopening the extra check with its photo and values.
+
+    The storage rules weren't exercised: dev mode doesn't use Firebase Storage.
 
 ### Check-in and body decisions
 

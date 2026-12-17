@@ -87,7 +87,7 @@ test("photo slots: one morning notification with the weigh-in, or alone when the
   const both = dueReminders(plan, at("2026-11-16", "07:30"), none);
   assert.deepEqual(both.map((r) => r.kind), ["WEIGH_IN"], "day 14: a single notification");
   assert.equal(both[0].msg.title, "Weigh-in, Week 3 photo and week 2 check-in", "day 14 is also week 2's check-in");
-  assert.equal(both[0].msg.url, "/progress");
+  assert.equal(both[0].msg.url, "/progress?check=1", "opens the body check");
   const alone = dueReminders(plan, at("2026-12-07", "07:30"), { ...none, weighedToday: true });
   assert.deepEqual(alone.map((r) => [r.kind, r.msg.title]), [["WEEKLY_CHECKIN", "Your week 5 check-in is ready"]], "day 35: the check-in carries the photo line");
   assert.match(alone[0].msg.body, /Week 6 photo/);

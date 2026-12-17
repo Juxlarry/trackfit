@@ -10,6 +10,12 @@ import { getFirebaseApp, getFirebaseAuth } from "../firebase";
  * storage.rules enforces the same limits as checkMediaFile and only lets the
  * owner read or write.
  *
+ * Body checks (README "Weekly check-ins, quick edits and body checks") add
+ * poses. A slot's Front photo stays at the slot's path, so photos saved before
+ * poses existed are its Front; Side and Back sit beside it ({slot}-side,
+ * {slot}-back). A body check on any other day keeps its photos at
+ * progress/checks/{YYYY-MM-DD}-{pose}.
+ *
  * Dev-bypass mode has no Firebase user, so media stays on the device in
  * IndexedDB under the same relative paths. The first time a signed-in user
  * opens Progress, anything still in IndexedDB is uploaded and then removed.
@@ -24,9 +30,13 @@ export const MEDIA_SLOTS: { label: MediaLabel; dayOffset: number }[] = [
 
 export interface CycleSpan { cycleNumber: number; startDate: string }
 
+export type Pose = "front" | "side" | "back";
+export const POSES: { pose: Pose; label: string }[] = [{ pose: "front", label: "Front" }, { pose: "side", label: "Side" }, { pose: "back", label: "Back" }];
+
 export interface MediaItem {
   cycle: number;
   label: MediaLabel;
+  pose: Pose;
   kind: "image" | "video";
   /** Something an <img>/<video> can load: a Storage download URL or a blob: URL. */
   src: string;
@@ -42,13 +52,13 @@ interface LocalMedia {
   savedAt: number;
 }
 
-const slotName = (label: MediaLabel) => label.toLowerCase().replace(" ", "-");
-const relPath = (cycle: number, label: MediaLabel) => (cycle <= 1 ? slotName(label) : `cycle-${cycle}/${slotName(label)}`);
+const slotName = (label: MediaLabel, pose: Pose = "front") => label.toLowerCase().replace(" ", "-") + (pose === "front" ? "" : `-${pose}`);
+const relPath = (cycle: number, label: MediaLabel, pose: Pose = "front") => (cycle <= 1 ? slotName(label, pose) : `cycle-${cycle}/${slotName(label, pose)}`);
 
-function parsePath(path: string): { cycle: number; label: MediaLabel } | null {
-  const m = /^(?:cycle-(\d+)\/)?(day-1|week-3|week-6)$/.exec(path);
+function parsePath(path: string): { cycle: number; label: MediaLabel; pose: Pose } | null {
+  const m = /^(?:cycle-(\d+)\/)?(day-1|week-3|week-6)(?:-(side|back))?$/.exec(path);
   const slot = MEDIA_SLOTS.find((s) => slotName(s.label) === m?.[2]);
-  return m && slot ? { cycle: m[1] ? Number(m[1]) : 1, label: slot.label } : null;
+  return m && slot ? { cycle: m[1] ? Number(m[1]) : 1, label: slot.label, pose: (m[3] as Pose | undefined) ?? "front" } : null;
 }
 
 function localDate(ms: number): string {
@@ -64,9 +74,9 @@ function localDate(ms: number): string {
 function placeOldPhotos(items: MediaItem[], cycles: CycleSpan[]): MediaItem[] {
   const starts = [...cycles].sort((a, b) => b.cycleNumber - a.cycleNumber);
   return items.map((m) => {
-    if (m.path !== relPath(1, m.label)) return m;
+    if (m.path !== relPath(1, m.label, m.pose)) return m;
     const owner = starts.find((c) => c.startDate <= localDate(m.savedAt))?.cycleNumber ?? 1;
-    const taken = items.some((x) => x.cycle === owner && x.label === m.label && x !== m);
+    const taken = items.some((x) => x.cycle === owner && x.label === m.label && x.pose === m.pose && x !== m);
     return owner > 1 && !taken ? { ...m, cycle: owner } : m;
   });
 }
@@ -101,20 +111,33 @@ async function uploadCloud(uid: string, path: string, kind: "image" | "video", b
   });
 }
 
-async function listCloud(uid: string, cycles: number[]): Promise<MediaItem[]> {
+/** One file's details, or null when there's none at that path. */
+async function cloudFile(uid: string, path: string): Promise<{ kind: "image" | "video"; src: string; savedAt: number } | null> {
+  const { bucket, ref, getMetadata, getDownloadURL } = await storage();
+  const r = ref(bucket, cloudPath(uid, path));
+  try {
+    const [meta, src] = await Promise.all([getMetadata(r), getDownloadURL(r)]);
+    return { kind: meta.contentType?.startsWith("video/") ? "video" : "image", src, savedAt: Date.parse(meta.updated) };
+  } catch (err) {
+    if ((err as { code?: string }).code === "storage/object-not-found") return null;
+    throw err;
+  }
+}
+
+async function listCloud(uid: string, cycles: number[], poses: Pose[]): Promise<MediaItem[]> {
   const { bucket, ref, getMetadata, getDownloadURL } = await storage();
   const found = await Promise.all(
-    cycles.flatMap((cycle) => MEDIA_SLOTS.map(async ({ label }): Promise<MediaItem | null> => {
-      const path = relPath(cycle, label);
+    cycles.flatMap((cycle) => MEDIA_SLOTS.flatMap(({ label }) => poses.map(async (pose): Promise<MediaItem | null> => {
+      const path = relPath(cycle, label, pose);
       const r = ref(bucket, cloudPath(uid, path));
       try {
         const [meta, src] = await Promise.all([getMetadata(r), getDownloadURL(r)]);
-        return { cycle, label, kind: meta.contentType?.startsWith("video/") ? "video" : "image", src, savedAt: Date.parse(meta.updated), path };
+        return { cycle, label, pose, kind: meta.contentType?.startsWith("video/") ? "video" : "image", src, savedAt: Date.parse(meta.updated), path };
       } catch (err) {
         if ((err as { code?: string }).code === "storage/object-not-found") return null;
         throw err;
       }
-    })),
+    }))),
   );
   return found.filter((m): m is MediaItem => m !== null);
 }
@@ -189,9 +212,9 @@ async function migrateLocal(uid: string, cloud: MediaItem[]): Promise<boolean> {
 
 // ── Public API ──────────────────────────────────────────────────────────
 
-/** Saves this cycle's photo for a slot. `replacing` is the item shown in that slot now, if any. */
-export async function saveMedia(cycle: number, label: MediaLabel, kind: "image" | "video", blob: Blob, replacing?: MediaItem): Promise<void> {
-  const path = relPath(cycle, label);
+/** Saves this cycle's photo for a slot (Front unless a pose is given). `replacing` is the item shown there now, if any. */
+export async function saveMedia(cycle: number, label: MediaLabel, kind: "image" | "video", blob: Blob, replacing?: MediaItem, pose: Pose = "front"): Promise<void> {
+  const path = relPath(cycle, label, pose);
   const uid = cloudUid();
   if (uid) await uploadCloud(uid, path, kind, blob);
   else await tx("readwrite", (s) => s.put({ path, kind, blob, savedAt: Date.now() } satisfies LocalMedia));
@@ -199,31 +222,72 @@ export async function saveMedia(cycle: number, label: MediaLabel, kind: "image" 
   if (replacing && replacing.path !== path) await deleteMedia(replacing);
 }
 
-/** Photos for every cycle given. Blob URLs in the result are owned by the caller; pass the list to releaseMedia when done. */
-export async function listMedia(cycles: CycleSpan[]): Promise<MediaItem[]> {
+/**
+ * Slot photos for every cycle given: Front only unless `poses` asks for more.
+ * Blob URLs in the result are owned by the caller; pass the list to
+ * releaseMedia when done.
+ */
+export async function listMedia(cycles: CycleSpan[], poses: Pose[] = ["front"]): Promise<MediaItem[]> {
   const numbers = [...new Set([1, ...cycles.map((c) => c.cycleNumber)])];
   const uid = cloudUid();
   if (!uid) {
     const local = (await listLocal()).flatMap((m): MediaItem[] => {
       const at = parsePath(m.path);
-      return at && numbers.includes(at.cycle) ? [{ ...at, kind: m.kind, src: URL.createObjectURL(m.blob), savedAt: m.savedAt, path: m.path }] : [];
+      return at && numbers.includes(at.cycle) && poses.includes(at.pose) ? [{ ...at, kind: m.kind, src: URL.createObjectURL(m.blob), savedAt: m.savedAt, path: m.path }] : [];
     });
     return placeOldPhotos(local, cycles);
   }
-  let cloud = await listCloud(uid, numbers);
+  let cloud = await listCloud(uid, numbers, poses);
   try {
-    if (await migrateLocal(uid, cloud)) cloud = await listCloud(uid, numbers);
+    if (await migrateLocal(uid, cloud)) cloud = await listCloud(uid, numbers, poses);
   } catch {
     // Leave local copies in place and try again next visit.
   }
   return placeOldPhotos(cloud, cycles);
 }
 
-export function releaseMedia(items: MediaItem[]): void {
+// ── Body checks on other days (README "Weekly check-ins, quick edits and body checks") ──
+
+export interface CheckMedia {
+  date: string;
+  pose: Pose;
+  kind: "image" | "video";
+  src: string;
+  savedAt: number;
+  path: string;
+}
+const checkPath = (date: string, pose: Pose) => `checks/${date}-${pose}`;
+
+/** Photos of the body checks on these dates (extra entries, not slot days). */
+export async function listCheckMedia(dates: string[]): Promise<CheckMedia[]> {
+  if (!dates.length) return [];
+  const uid = cloudUid();
+  if (!uid) {
+    return (await listLocal()).flatMap((m): CheckMedia[] => {
+      const at = /^checks\/(\d{4}-\d{2}-\d{2})-(front|side|back)$/.exec(m.path);
+      return at && dates.includes(at[1]) ? [{ date: at[1], pose: at[2] as Pose, kind: m.kind, src: URL.createObjectURL(m.blob), savedAt: m.savedAt, path: m.path }] : [];
+    });
+  }
+  const found = await Promise.all(dates.flatMap((date) => POSES.map(async ({ pose }) => {
+    const path = checkPath(date, pose);
+    const f = await cloudFile(uid, path);
+    return f ? { date, pose, path, ...f } : null;
+  })));
+  return found.filter((m): m is CheckMedia => m !== null);
+}
+
+export async function saveCheckMedia(date: string, pose: Pose, kind: "image" | "video", blob: Blob): Promise<void> {
+  const path = checkPath(date, pose);
+  const uid = cloudUid();
+  if (uid) await uploadCloud(uid, path, kind, blob);
+  else await tx("readwrite", (s) => s.put({ path, kind, blob, savedAt: Date.now() } satisfies LocalMedia));
+}
+
+export function releaseMedia(items: { src: string }[]): void {
   for (const m of items) if (m.src.startsWith("blob:")) URL.revokeObjectURL(m.src);
 }
 
-export async function deleteMedia(item: MediaItem): Promise<void> {
+export async function deleteMedia(item: { path: string }): Promise<void> {
   const uid = cloudUid();
   if (uid) await deleteCloud(uid, item.path);
   else await tx("readwrite", (s) => s.delete(item.path));

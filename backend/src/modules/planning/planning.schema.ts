@@ -208,6 +208,8 @@ export const planningTypeDefs = /* GraphQL */ `
     targetWeightKg: Float
     startWeightKg: Float!
     heightCm: Float!
+    "For the body-check tape method, which differs by sex."
+    sex: Sex!
     sessionMinutes: Int!
     sleepHours: Float!
     equipment: Equipment!
@@ -399,7 +401,10 @@ export const planningTypeDefs = /* GraphQL */ `
     targetWeightKg: Float
     results: CycleResults!
     eatingLog: EatingLog!
+    "Waist (cm) and body-fat (points) change across the cycle's body checks; null with fewer than two."
+    body: BodyChange!
   }
+  type BodyChange { waistCm: Float bodyFatPct: Float }
   type CycleChange { icon: String! title: String! why: String! }
   type CyclePreview {
     changes: [CycleChange!]!

@@ -464,6 +464,46 @@ test("quick edits: equipment swaps, the add list, and logging supersets and trim
   assert.equal(badEq.errors?.[0].extensions.code, "BAD_USER_INPUT");
 });
 
+test("body checks: slots, the Navy method, limits, one per day, and the cycle's change in the check-in", async () => {
+  const efua = await newUser("Efua");
+  const start = addDaysIso(today, -20);
+  await ok(ONBOARD, { i: { displayName: "Efua", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, efua);
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2, end_date = $3 WHERE user_id = $1 AND status = 'ACTIVE'`, [efua, start, addDaysIso(start, 41)]);
+  const SAVE = `mutation($i:BodyCheckInput!){ saveBodyCheck(input:$i){ id checkedOn cycleNumber slot bodyFatPct method waistCm } }`;
+  const day1 = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 1), method: "NAVY", waistCm: 92, neckCm: 38 } }, efua)).saveBodyCheck;
+  assert.equal(day1.slot, "Day 1");
+  assert.equal(day1.cycleNumber, 1);
+  assert.equal(day1.method, "NAVY");
+  assert.ok(day1.bodyFatPct > 15 && day1.bodyFatPct < 30, `Navy from height 168: ${day1.bodyFatPct}`);
+  const extra = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 7), method: "VISUAL", bodyFatPct: 22, waistCm: 91 } }, efua)).saveBodyCheck;
+  assert.equal(extra.slot, null, "day 7 is an extra entry");
+  const wk3 = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 15), waistCm: 89.24 } }, efua)).saveBodyCheck;
+  assert.deepEqual([wk3.slot, wk3.waistCm, wk3.bodyFatPct, wk3.method], ["Week 3", 89.2, null, null], "waist only, rounded");
+
+  // Saving the same day replaces it.
+  const again = (await ok(SAVE, { i: { checkedOn: addDaysIso(start, 15), waistCm: 89 } }, efua)).saveBodyCheck;
+  assert.equal(again.id, wk3.id);
+  const list = (await ok(`{ bodyChecks { checkedOn waistCm } }`, {}, efua)).bodyChecks;
+  assert.deepEqual(list.map((b: any) => b.waistCm), [89, 91, 92], "newest first");
+
+  for (const bad of [
+    { checkedOn: addDaysIso(today, 5), waistCm: 80 },
+    { checkedOn: today, waistCm: 20 },
+    { checkedOn: today, method: "NAVY", waistCm: 35, neckCm: 40 },
+    { checkedOn: today, method: "VISUAL", bodyFatPct: 70 },
+    { checkedOn: today, bodyFatPct: 20 },
+  ]) assert.equal((await gql(SAVE, { i: bad }, efua)).errors?.[0].extensions.code, "BAD_USER_INPUT", JSON.stringify(bad));
+
+  // Another member can't delete it.
+  const other = await newUser("Kojo");
+  assert.equal((await gql(`mutation($id:ID!){ deleteBodyCheck(id:$id) }`, { id: extra.id }, other)).errors?.[0].extensions.code, "NOT_FOUND");
+
+  const ck = (await ok(`query($t:String!){ cycleCheckin(today:$t){ body { waistCm bodyFatPct } } }`, { t: today }, efua)).cycleCheckin;
+  assert.equal(ck.body.waistCm, -3);
+  assert.equal(ck.body.bodyFatPct, Math.round((22 - day1.bodyFatPct) * 10) / 10);
+  assert.equal((await ok(`mutation($id:ID!){ deleteBodyCheck(id:$id) }`, { id: extra.id }, efua)).deleteBodyCheck, true);
+});
+
 test("weekly check-in: offer from a week's data, apply once, and the target moves", async () => {
   const ama = await newUser("Ama");
   await ok(ONBOARD, { i: { displayName: "Ama", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, ama);

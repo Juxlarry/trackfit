@@ -42,7 +42,7 @@ function presentPlan(p: ActivePlan) {
   return {
     ...p,
     profile: {
-      goal: p.profile.goal, targetWeightKg: p.profile.targetWeightKg, startWeightKg: p.profile.weightKg, heightCm: p.profile.heightCm,
+      goal: p.profile.goal, targetWeightKg: p.profile.targetWeightKg, startWeightKg: p.profile.weightKg, heightCm: p.profile.heightCm, sex: p.profile.sex,
       sessionMinutes: p.profile.sessionMinutes, sleepHours: p.profile.sleepHours, equipment: p.profile.equipment,
       experience: p.profile.experience, warmup: p.profile.warmup, cardioLikes: p.profile.cardioLikes,
       priorityMuscles: p.profile.priorityMuscles, lowPriorityMuscles: p.profile.lowPriorityMuscles, reminderTime: p.profile.reminderTime,

@@ -137,7 +137,7 @@ export function dueReminders(plan: ReminderPlan, now: LocalNow, facts: ReminderF
       due.push({
         kind: "WEIGH_IN",
         msg: photo
-          ? { title: weekly ? `Weigh-in, ${photo} photo and week ${weekly} check-in` : `Weigh-in day, and your ${photo} photo`, body: `Weigh in before breakfast, then take your photo in the same spot and light as Day 1.${checkLine}`, url: "/progress", tag: `weigh-${now.date}` }
+          ? { title: weekly ? `Weigh-in, ${photo} photo and week ${weekly} check-in` : `Weigh-in day, and your ${photo} photo`, body: `Weigh in before breakfast, then take your photo in the same spot and light as Day 1.${checkLine}`, url: "/progress?check=1", tag: `weigh-${now.date}` }
           : weekly
             ? { title: `Weigh-in, then your week ${weekly} check-in`, body: "Step on the scale before breakfast, then see what this week means for your calories.", url: "/today?weigh=1", tag: `weigh-${now.date}` }
             : { title: "Morning weigh-in", body: "Step on the scale before breakfast, after the bathroom. It keeps your 7-day average honest.", url: "/today?weigh=1", tag: `weigh-${now.date}` },
@@ -150,7 +150,7 @@ export function dueReminders(plan: ReminderPlan, now: LocalNow, facts: ReminderF
     } else if (photo) {
       due.push({
         kind: "PROGRESS_PHOTO",
-        msg: { title: `Your ${photo} photo slot is open`, body: "Same spot, same light as Day 1. It takes 30 seconds.", url: "/progress", tag: `photo-${now.date}` },
+        msg: { title: `Your ${photo} photo slot is open`, body: "Same spot, same light as Day 1. It takes 30 seconds.", url: "/progress?check=1", tag: `photo-${now.date}` },
       });
     }
   }

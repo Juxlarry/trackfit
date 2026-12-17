@@ -186,7 +186,7 @@ export const PLAN_FIELDS = gql`
     scheduleSwaps { weekStart dayA dayB }
     pauses { pausedFrom resumedOn resumeWeek }
     profile {
-      goal targetWeightKg startWeightKg heightCm sessionMinutes sleepHours equipment experience warmup cardioLikes
+      goal targetWeightKg startWeightKg heightCm sex sessionMinutes sleepHours equipment experience warmup cardioLikes
       priorityMuscles lowPriorityMuscles reminderTime dietPattern allergies mealPattern fasting prep favouriteDishes
     }
   }
@@ -426,6 +426,7 @@ export const CYCLE_CHECKIN = gql`
         suggestedDays suggestedTargetKg bestLift { name fromKg toKg }
       }
       eatingLog { loggedDays onTargetDays suggested }
+      body { waistCm bodyFatPct }
     }
   }
 `;
@@ -889,4 +890,16 @@ export const ADDABLE_EXERCISES = gql`
   query AddableExercises($templateId: ID!, $inSession: [String!]) {
     addableExercises(templateId: $templateId, inSession: $inSession) { exerciseId name equipment family pattern suggestedLoadKg }
   }
+`;
+
+/** Body checks (README "Weekly check-ins, quick edits and body checks", section 3). */
+const BODY_CHECK_FIELDS = `id checkedOn cycleNumber slot bodyFatPct method waistCm neckCm hipCm chestCm armCm thighCm`;
+export const BODY_CHECKS = gql`
+  query BodyChecks { bodyChecks { ${BODY_CHECK_FIELDS} } }
+`;
+export const SAVE_BODY_CHECK = gql`
+  mutation SaveBodyCheck($input: BodyCheckInput!) { saveBodyCheck(input: $input) { ${BODY_CHECK_FIELDS} } }
+`;
+export const DELETE_BODY_CHECK = gql`
+  mutation DeleteBodyCheck($id: ID!) { deleteBodyCheck(id: $id) }
 `;

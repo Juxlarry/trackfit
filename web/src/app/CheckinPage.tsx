@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, Play, Repeat, Utensi
 import { addDaysIso, weekdayOf } from "@engine";
 import { COMPLETE_CHECKIN, CYCLE_CHECKIN, LOG_WEIGHT, MY_PLAN, PREVIEW_NEXT_CYCLE } from "../graphql/operations";
 import type { CheckinAnswers, CyclePreviewDto, CycleCheckinDto, EatingAdherence, GoalChoice, WorkoutFeel } from "../graphql/types";
-import { usePlan, useUnits } from "../hooks/usePlan";
+import { usePlan, useLength, useUnits } from "../hooks/usePlan";
 import { adaptIcon } from "../components/plan/PlanBits";
 import { ChipGroup, OptionList } from "../components/ui/Options";
 import { useToast } from "../components/ui/Toast";
@@ -149,6 +149,7 @@ function Flow({ c, today, onWeighed }: { c: CycleCheckinDto; today: string; onWe
 function Results({ c, onWeighed }: { c: CycleCheckinDto; onWeighed: () => void }) {
   const r = c.results;
   const units = useUnits();
+  const len = useLength();
   const toast = useToast();
   const [val, setVal] = useState("");
   const [log, logging] = useMutation(LOG_WEIGHT, { refetchQueries: REFETCH_LOGS });
@@ -186,6 +187,18 @@ function Results({ c, onWeighed }: { c: CycleCheckinDto; onWeighed: () => void }
           <div className="v">{r.sessionsDone}<small>/ {r.sessionsPlanned}</small></div>
           <div className="k">sessions done ({Math.round(r.adherence * 100)}%)</div>
         </div>
+        {c.body.waistCm != null && (
+          <div className="stat">
+            <div className="v">{signed(len.toDisplay(c.body.waistCm))}<small>{len.unit}</small></div>
+            <div className="k">waist, from your body checks</div>
+          </div>
+        )}
+        {c.body.bodyFatPct != null && (
+          <div className="stat">
+            <div className="v">{signed(c.body.bodyFatPct)}<small>pts</small></div>
+            <div className="k">body fat, from your body checks</div>
+          </div>
+        )}
         {r.bestLift && (
           <div className="stat">
             <div className="v">{signed(units.toDisplay(r.bestLift.toKg - r.bestLift.fromKg))}<small>{units.unit}</small></div>
@@ -195,7 +208,7 @@ function Results({ c, onWeighed }: { c: CycleCheckinDto; onWeighed: () => void }
       </div>
       <section className="card fadein" style={{ "--d": ".08s" } as CSSProperties}>
         <p style={{ margin: 0 }}>{verdict(r, onPace)}</p>
-        <div className="note" role="note"><Camera /><span>Haven't taken your Week 6 photo? <Link to="/progress">Add it on Progress</Link>, then come back. Your answers here aren't saved until the end.</span></div>
+        <div className="note" role="note"><Camera /><span>Haven't done your Week 6 body check? <Link to="/progress?check=1">Add it on Progress</Link>, then come back. Your answers here aren't saved until the end.</span></div>
       </section>
     </>
   );

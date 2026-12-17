@@ -672,6 +672,31 @@ model WeeklyCheckin {
   @@schema("tracking")
 }
 
+/// A body check (sql/021_body_checks.sql): one per day, measurements and a body-fat estimate. Photos live in Firebase Storage.
+model BodyCheck {
+  id          String   @id @default(uuid())
+  userId      String
+  checkedOn   DateTime @db.Date
+  cycleNumber Int?
+  /// Day 1, Week 3 or Week 6 when within 3 days of it; null for an extra entry.
+  slot        String?
+  bodyFatPct  Float?
+  /// VISUAL or NAVY.
+  method      String?
+  waistCm     Float?
+  neckCm      Float?
+  hipCm       Float?
+  chestCm     Float?
+  armCm       Float?
+  thighCm     Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@unique([userId, checkedOn])
+  @@map("body_checks")
+  @@schema("tracking")
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // Clubs v1, first build step (sql/010_clubs.sql, README "Clubs v1")
 // ─────────────────────────────────────────────────────────────────────────

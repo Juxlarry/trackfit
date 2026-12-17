@@ -8,6 +8,7 @@ import {
 import { eatingFromLog, type EatingLog } from "./engine/foods.js";
 import { archiveActiveNutritionPlan, getActiveNutritionPlan, insertNutritionPlan } from "../nutrition/nutrition.repository.js";
 import { eatenKcalByDay } from "../nutrition/nutrition.service.js";
+import { bodyChangeBetween } from "../tracking/body.service.js";
 import {
   archiveActiveProgram, cycleLogs, getActiveProgram, getIntake, insertCheckin, insertGeneratedTemplates, insertProgram,
   listActiveSessions, listPauses, listScheduleSwaps, listWeeklyCheckins, saveTrainingDetails, updateIntakeForCycle,
@@ -30,6 +31,8 @@ export interface CheckinStatus {
   results: CycleResults;
   /** From the Fuel tab's logs; pre-answers "How did the eating plan go?". */
   eatingLog: EatingLog;
+  /** Waist and body-fat change across the cycle's body checks (null with fewer than two). */
+  body: { waistCm: number | null; bodyFatPct: number | null };
 }
 
 async function load(userId: string, today: string) {
@@ -54,12 +57,15 @@ async function load(userId: string, today: string) {
 export async function getCheckin(userId: string, today: string): Promise<CheckinStatus> {
   const { program, intake, nplan, results } = await load(userId, today);
   const last = today < program.endDate ? today : program.endDate;
-  const daily = last >= program.startDate ? await eatenKcalByDay(userId, program.startDate, last) : [];
+  const [daily, body] = await Promise.all([
+    last >= program.startDate ? eatenKcalByDay(userId, program.startDate, last) : Promise.resolve([]),
+    bodyChangeBetween(userId, addDaysIso(program.startDate, -3), today),
+  ]);
   return {
     eatingLog: eatingFromLog(daily, nplan.dailyKcal, daysBetween(program.startDate, last) + 1),
     open: checkinOpen(program.startDate, today, program.endDate), opensOn: checkinOpensOn(program.startDate, program.endDate),
     cycleNumber: program.cycleNumber, dayRange: dayRange(program.onboardingDays), currentDays: program.daysPerWeek,
-    currentKcal: nplan.dailyKcal, goal: intake.training.goal, targetWeightKg: intake.training.targetWeightKg, results,
+    currentKcal: nplan.dailyKcal, goal: intake.training.goal, targetWeightKg: intake.training.targetWeightKg, results, body,
   };
 }
 

@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
-import { Link } from "react-router-dom";
-import { Activity, ArrowRight, Box, Camera, CircleAlert, Columns2, HeartPulse, Lock, Plus, Trash2, TrendingUp } from "lucide-react";
-import { addDaysIso, daysBetween, mondayOf, isPaused } from "@engine";
-import { ACTIVITY_LOGS, LAST_SETS, MY_CYCLES, SESSIONS_BETWEEN, SYNC_PROGRESS_PHOTOS, WEIGHT_HISTORY } from "../graphql/operations";
-import type { ActivePlanDto, ActivityDto, CycleSpanDto, SessionSummaryDto } from "../graphql/types";
+import { Link, useSearchParams } from "react-router-dom";
+import { Activity, ArrowRight, Box, Camera, CircleAlert, Columns2, HeartPulse, Lock, Plus, TrendingUp } from "lucide-react";
+import { addDaysIso, bodyChange, daysBetween, mondayOf, isPaused, slotFor } from "@engine";
+import { ACTIVITY_LOGS, BODY_CHECKS, LAST_SETS, MY_CYCLES, SESSIONS_BETWEEN, SYNC_PROGRESS_PHOTOS, WEIGHT_HISTORY } from "../graphql/operations";
+import type { ActivePlanDto, ActivityDto, BodyCheckDto, CycleSpanDto, SessionSummaryDto } from "../graphql/types";
 import { Sheet } from "../components/ui/Sheet";
-import { usePlan, useUnits } from "../hooks/usePlan";
-import { useToast } from "../components/ui/Toast";
+import { useLength, usePlan, useUnits } from "../hooks/usePlan";
 import { DAYS, dayShort, localToday } from "../lib/dates";
-import { MEDIA_SLOTS, checkMediaFile, deleteMedia, listMedia, mediaErrorMessage, mediaInCloud, releaseMedia, saveMedia, type MediaItem, type MediaLabel } from "../lib/media";
+import { MEDIA_SLOTS, POSES, listCheckMedia, listMedia, mediaInCloud, releaseMedia, type CheckMedia, type MediaItem, type MediaLabel, type Pose } from "../lib/media";
+import { BodyCheckSheet } from "./BodyCheck";
 import { ViewHead } from "./AppLayout";
 import { useSheets } from "./AppSheets";
 import { ActivityRow } from "./TodayPage";
@@ -57,10 +57,18 @@ function WeightChart({ plan, weights, toDisplay }: { plan: ActivePlanDto; weight
   );
 }
 
-const SLOT_ORDER = MEDIA_SLOTS.map((s) => s.label);
-const byTime = (a: MediaItem, b: MediaItem) => a.cycle - b.cycle || SLOT_ORDER.indexOf(a.label) - SLOT_ORDER.indexOf(b.label);
-const takenOn = (m: MediaItem) => localDateOf(new Date(m.savedAt).toISOString());
-const photoName = (m: MediaItem) => `Cycle ${m.cycle} · ${m.label}`;
+/** Any progress photo: a slot's (in any pose) or an extra body check's. */
+interface Photo { path: string; kind: "image" | "video"; src: string; date: string; pose: Pose; name: string; short: string }
+const POSE_LABEL: Record<Pose, string> = { front: "Front", side: "Side", back: "Back" };
+const fromSlot = (m: MediaItem): Photo => ({
+  path: m.path, kind: m.kind, src: m.src, date: localDateOf(new Date(m.savedAt).toISOString()), pose: m.pose,
+  name: `Cycle ${m.cycle} · ${m.label}${m.pose === "front" ? "" : ` · ${POSE_LABEL[m.pose]}`}`, short: `C${m.cycle} ${m.label.replace("Week ", "W")}`,
+});
+const fromCheck = (m: CheckMedia): Photo => ({
+  path: m.path, kind: m.kind, src: m.src, date: m.date, pose: m.pose,
+  name: `${dayShort(m.date)}${m.pose === "front" ? "" : ` · ${POSE_LABEL[m.pose]}`}`, short: dayShort(m.date),
+});
+const byDate = (a: Photo, b: Photo) => a.date.localeCompare(b.date) || a.path.localeCompare(b.path);
 
 /** The weigh-in closest to a date, within 3 days either side. */
 function weightNear(weights: WeightRow[], iso: string): number | null {
@@ -72,24 +80,24 @@ function weightNear(weights: WeightRow[], iso: string): number | null {
   return best?.kg ?? null;
 }
 
-function MediaView({ m, controls }: { m: MediaItem; controls?: boolean }) {
+function MediaView({ m, controls }: { m: { kind: "image" | "video"; src: string; name?: string }; controls?: boolean }) {
   return m.kind === "video"
     ? <video src={m.src} muted={!controls} controls={controls} playsInline preload="metadata" />
-    : <img src={m.src} alt={`${photoName(m)} photo`} />;
+    : <img src={m.src} alt={`${m.name ?? "Progress"} photo`} />;
 }
 
 /** Two photos side by side, each with its date and the weigh-in nearest to it. */
-function PhotoPair({ a, b, weights }: { a: MediaItem; b: MediaItem; weights: WeightRow[] }) {
+function PhotoPair({ a, b, weights }: { a: Photo; b: Photo; weights: WeightRow[] }) {
   const units = useUnits();
-  const [ka, kb] = [weightNear(weights, takenOn(a)), weightNear(weights, takenOn(b))];
-  const days = daysBetween(takenOn(a), takenOn(b));
+  const [ka, kb] = [weightNear(weights, a.date), weightNear(weights, b.date)];
+  const days = daysBetween(a.date, b.date);
   return (
     <>
       <div className="ph-pair">
         {[a, b].map((m, k) => (
           <figure key={m.path}>
             <div className="ph filled"><MediaView m={m} controls /></div>
-            <figcaption><b>{k ? "Latest" : "First"}</b>{photoName(m)}<span>{dayShort(takenOn(m))}{(k ? kb : ka) != null && ` · ${units.fmt((k ? kb : ka)!)}`}</span></figcaption>
+            <figcaption><b>{k ? "Latest" : "First"}</b>{m.name}<span>{dayShort(m.date)}{(k ? kb : ka) != null && ` · ${units.fmt((k ? kb : ka)!)}`}</span></figcaption>
           </figure>
         ))}
       </div>
@@ -101,24 +109,33 @@ function PhotoPair({ a, b, weights }: { a: MediaItem; b: MediaItem; weights: Wei
   );
 }
 
-/** Pick any two photos from any cycle to compare. */
-function CompareSheet({ all, start, weights, onClose }: { all: MediaItem[]; start: [MediaItem, MediaItem] | null; weights: WeightRow[]; onClose: () => void }) {
+/** Pick any two photos of one pose, from any cycle or body check, to compare. */
+function CompareSheet({ all, start, weights, onClose }: { all: Photo[]; start: [Photo, Photo] | null; weights: WeightRow[]; onClose: () => void }) {
   // Keyed by `start` in the parent, so a new comparison starts fresh.
-  const [pick, setPick] = useState<[MediaItem, MediaItem] | null>(start);
+  const [pick, setPick] = useState<[Photo, Photo] | null>(start);
+  const pose = pick?.[0].pose ?? "front";
+  const poses = POSES.filter(({ pose: p }) => all.filter((m) => m.pose === p).length >= 2);
+  const list = all.filter((m) => m.pose === pose);
+  const toPose = (p: Pose) => { const xs = all.filter((m) => m.pose === p); if (xs.length >= 2) setPick([xs[0], xs[xs.length - 1]]); };
   return (
     <Sheet open={!!start} onClose={onClose} label="Compare progress photos" wide>
       {pick && (
         <>
           <h3>Compare photos</h3>
+          {poses.length > 1 && (
+            <div className="seg bc-seg" role="tablist" aria-label="Pose">
+              {poses.map(({ pose: p, label }) => <button key={p} type="button" role="tab" aria-selected={p === pose} className={p === pose ? "on" : ""} onClick={() => toPose(p)}>{label}</button>)}
+            </div>
+          )}
           <PhotoPair a={pick[0]} b={pick[1]} weights={weights} />
           {([0, 1] as const).map((side) => (
             <div key={side} className="ph-pick" role="group" aria-label={side ? "Latest photo" : "First photo"}>
               <span>{side ? "Latest" : "First"}</span>
               <div>
-                {all.map((m) => (
-                  <button key={m.path} type="button" className={pick[side].path === m.path ? "on" : ""} aria-pressed={pick[side].path === m.path} aria-label={photoName(m)}
+                {list.map((m) => (
+                  <button key={m.path} type="button" className={pick[side].path === m.path ? "on" : ""} aria-pressed={pick[side].path === m.path} aria-label={m.name}
                     onClick={() => setPick((p) => (p ? (side ? [p[0], m] : [m, p[1]]) : p))}>
-                    <MediaView m={m} /><i>C{m.cycle} {m.label.replace("Week ", "W")}</i>
+                    <MediaView m={m} /><i>{m.short}</i>
                   </button>
                 ))}
               </div>
@@ -130,98 +147,130 @@ function CompareSheet({ all, start, weights, onClose }: { all: MediaItem[]; star
   );
 }
 
-function Photos({ plan, today, weights }: { plan: ActivePlanDto; today: string; weights: WeightRow[] }) {
-  const toast = useToast();
+/**
+ * Body checks (README "Weekly check-ins, quick edits and body checks",
+ * section 3): the latest waist and body fat, this cycle's Day 1, Week 3 and
+ * Week 6 checks with their photos, extra checks, and compare.
+ */
+function BodyChecks({ plan, today, weights, openNow }: { plan: ActivePlanDto; today: string; weights: WeightRow[]; openNow: boolean }) {
+  const len = useLength();
   const cQ = useQuery<{ myCycles: CycleSpanDto[] }>(MY_CYCLES, { fetchPolicy: "cache-and-network" });
+  const bQ = useQuery<{ bodyChecks: BodyCheckDto[] }>(BODY_CHECKS, { fetchPolicy: "cache-and-network" });
   const cycles = useMemo(
     () => cQ.data?.myCycles ?? [{ cycleNumber: plan.cycleNumber, startDate: plan.startDate, endDate: plan.endDate, active: true }],
     [cQ.data, plan.cycleNumber, plan.startDate, plan.endDate],
   );
-  const cyclesReady = !!cQ.data || !!cQ.error;
+  const checks = useMemo(() => bQ.data?.bodyChecks ?? [], [bQ.data]);
+  const ready = (!!cQ.data || !!cQ.error) && (!!bQ.data || !!bQ.error);
   const [media, setMedia] = useState<MediaItem[]>([]);
+  const [extra, setExtra] = useState<CheckMedia[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState<MediaLabel | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [slot, setSlot] = useState<MediaLabel>("Day 1");
-  const [confirming, setConfirming] = useState<MediaLabel | null>(null);
-  const [comparing, setComparing] = useState<[MediaItem, MediaItem] | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const [sheet, setSheet] = useState<string | null>(null);
+  const [comparing, setComparing] = useState<[Photo, Photo] | null>(null);
   useEffect(() => () => releaseMedia(media), [media]);
-  const loadFailed = () => setError("Couldn't load your photos. Check your connection and reopen Progress.");
+  useEffect(() => () => releaseMedia(extra), [extra]);
   const [sync] = useMutation(SYNC_PROGRESS_PHOTOS);
-  // Each load also tells the API which of this cycle's slots are filled, so photo reminders skip them.
-  const load = () => listMedia(cycles).then((items) => {
-    setMedia(items);
-    const mine = items.filter((m) => m.cycle === plan.cycleNumber);
-    sync({ variables: { photos: mine.map((m) => ({ slot: m.label, savedAt: new Date(m.savedAt).toISOString() })) } }).catch(() => {});
-  }, loadFailed);
-  const cycleKey = cycles.map((c) => `${c.cycleNumber}:${c.startDate}`).join();
+  const extraDates = checks.filter((c) => !c.slot).map((c) => c.checkedOn);
+  // Loads can overlap (a save reloads, and so does the new list of checks): the latest dates are read
+  // through a ref, and only the newest load's result is kept.
+  const datesRef = useRef(extraDates);
+  datesRef.current = extraDates;
+  const loadId = useRef(0);
+  // Each load also tells the API which of this cycle's slots have a Front photo, so photo reminders skip them.
+  const load = async () => {
+    const id = ++loadId.current;
+    try {
+      const [items, more] = await Promise.all([listMedia(cycles, ["front", "side", "back"]), listCheckMedia(datesRef.current)]);
+      if (id !== loadId.current) { releaseMedia(items); releaseMedia(more); return; }
+      setMedia(items);
+      setExtra(more);
+      const mine = items.filter((m) => m.cycle === plan.cycleNumber && m.pose === "front");
+      sync({ variables: { photos: mine.map((m) => ({ slot: m.label, savedAt: new Date(m.savedAt).toISOString() })) } }).catch(() => {});
+    } catch {
+      setError("Couldn't load your photos. Check your connection and reopen Progress.");
+    }
+  };
+  const key = cycles.map((c) => `${c.cycleNumber}:${c.startDate}`).join() + extraDates.join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (cyclesReady) void load().finally(() => setLoading(false)); }, [cyclesReady, cycleKey]);
-  const refresh = load;
-  const current = media.filter((m) => m.cycle === plan.cycleNumber);
-  const all = [...media].sort(byTime);
+  useEffect(() => { if (ready) void load().finally(() => setLoading(false)); }, [ready, key]);
+  // A photo-day push opens Progress with ?check=1: straight into today's body check.
+  const opened = useRef(false);
+  useEffect(() => { if (openNow && !opened.current) { opened.current = true; setSheet(today); } }, [openNow, today]);
+
+  const front = (cycle: number, label: MediaLabel) => media.find((m) => m.cycle === cycle && m.label === label && m.pose === "front");
+  const poseCount = (cycle: number, label: MediaLabel) => media.filter((m) => m.cycle === cycle && m.label === label).length;
+  const photos = [...media.map(fromSlot), ...extra.map(fromCheck)].sort(byDate);
+  const fronts = photos.filter((p) => p.pose === "front");
   const past = cycles.filter((c) => c.cycleNumber < plan.cycleNumber && media.some((m) => m.cycle === c.cycleNumber)).reverse();
-  const onFile = async (f: File | undefined) => {
-    if (input.current) input.current.value = "";
-    if (!f) return;
-    const res = await checkMediaFile(f);
-    if ("error" in res) { setError(res.error); return; }
-    setError(null);
-    setUploading(slot);
-    try { await saveMedia(plan.cycleNumber, slot, res.kind, f, current.find((m) => m.label === slot)); } catch (err) { setError(mediaErrorMessage(err)); setUploading(null); return; }
-    await refresh();
-    setUploading(null);
-    toast(`${slot} ${res.kind === "video" ? "video" : "photo"} saved.`);
-  };
-  // Two taps: the first arms the button, so a stray tap can't delete a photo.
-  const remove = async (m: MediaItem) => {
-    if (confirming !== m.label) { setConfirming(m.label); return; }
-    setConfirming(null);
-    try { await deleteMedia(m); } catch (err) { setError(mediaErrorMessage(err)); return; }
-    await refresh();
-    toast(`${m.label} ${m.kind === "video" ? "video" : "photo"} deleted.`);
-  };
+  /** The date a slot's check opens on: today within its window, else its saved check, else its day. */
+  const slotDate = (label: MediaLabel, dayOffset: number) =>
+    slotFor(plan.startDate, today) === label ? today
+      : checks.find((c) => c.cycleNumber === plan.cycleNumber && c.slot === label)?.checkedOn ?? addDaysIso(plan.startDate, dayOffset);
+
+  const latest = (k: "waistCm" | "bodyFatPct") => checks.find((c) => c[k] != null);
+  const inCycle = checks.filter((c) => c.cycleNumber === plan.cycleNumber);
+  const waistNow = latest("waistCm"), fatNow = latest("bodyFatPct");
+  const change = bodyChange(inCycle.map((c) => ({ date: c.checkedOn, waistCm: c.waistCm, bodyFatPct: c.bodyFatPct })));
+  const signed = (n: number, text: string) => `${n > 0 ? "+" : n < 0 ? "-" : ""}${text}`;
+
   return (
     <>
+      {(waistNow || fatNow) && (
+        <div className="statrow">
+          <div><b>{waistNow ? len.fmt(waistNow.waistCm!) : "-"}</b>Waist</div>
+          <div><b>{fatNow ? `${fatNow.bodyFatPct}%` : "-"}</b>Body fat{fatNow?.method === "VISUAL" ? " (est.)" : ""}</div>
+          <div><b>{change.waistCm != null ? signed(change.waistCm, len.fmt(Math.abs(change.waistCm))) : change.bodyFatPct != null ? signed(change.bodyFatPct, `${Math.abs(change.bodyFatPct)} pts`) : "-"}</b>This cycle</div>
+        </div>
+      )}
       {plan.cycleNumber > 1 && <p className="ph-h">Cycle {plan.cycleNumber}</p>}
       <div className="photos">
         {MEDIA_SLOTS.map(({ label, dayOffset }) => {
-          const m = current.find((x) => x.label === label);
-          const unlock = addDaysIso(plan.startDate, dayOffset);
+          const m = front(plan.cycleNumber, label);
+          const unlock = addDaysIso(plan.startDate, dayOffset - 3);
           const open = unlock <= today;
-          const pick = () => { if (uploading) return; setSlot(label); input.current?.click(); };
-          if (uploading === label || (loading && open)) {
-            return <div key={label} className="ph open" aria-busy="true"><span className="pulse-mark" aria-hidden="true"><Activity /></span><b>{label}</b>{uploading === label ? "Uploading…" : <span className="sr-only">Loading</span>}</div>;
-          }
+          const go = () => setSheet(slotDate(label, dayOffset));
+          if (loading && open) return <div key={label} className="ph open" aria-busy="true"><span className="pulse-mark" aria-hidden="true"><Activity /></span><b>{label}</b><span className="sr-only">Loading</span></div>;
           if (m) {
+            const n = poseCount(plan.cycleNumber, label);
             return (
               <div key={label} className="ph filled open">
-                <MediaView m={m} />
-                <button type="button" className="ph-hit" aria-label={`Replace ${label} ${m.kind}`} onClick={pick} />
-                <span className="lbl">{label}</span>
-                <button type="button" className={`ph-del${confirming === label ? " armed" : ""}`} aria-label={confirming === label ? `Tap again to delete ${label} ${m.kind}` : `Delete ${label} ${m.kind}`}
-                  onClick={() => void remove(m)} onBlur={() => setConfirming((c) => (c === label ? null : c))}>
-                  <Trash2 />{confirming === label && <span>Delete?</span>}
-                </button>
+                <MediaView m={{ ...m, name: label }} />
+                <button type="button" className="ph-hit" aria-label={`Open your ${label} check`} onClick={go} />
+                <span className="lbl">{label}{n > 1 ? ` · ${n} poses` : ""}</span>
               </div>
             );
           }
           return (
-            <div key={label} className={`ph${open ? " open" : ""}`} {...(open ? { role: "button", tabIndex: 0, onClick: pick, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } } } : {})}>
-              {open ? <Camera /> : <Lock />}<b>{label}</b>{open ? "Add photo or video" : `Unlocks ${dayShort(unlock)}`}
+            <div key={label} className={`ph${open ? " open" : ""}`} {...(open ? { role: "button", tabIndex: 0, onClick: go, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } } } : {})}>
+              {open ? <Camera /> : <Lock />}<b>{label}</b>{open ? "Add your check" : `Opens ${dayShort(unlock)}`}
             </div>
           );
         })}
       </div>
-      <input ref={input} type="file" accept="image/*,video/*" hidden onChange={(e) => void onFile(e.target.files?.[0])} />
       {error && <div className="err" role="alert"><CircleAlert /><span>{error}</span></div>}
+      <div className="btnrow" style={{ marginTop: 12 }}>
+        <button type="button" className="ghost" onClick={() => setSheet(today)}><Plus />Add body check</button>
+        {!loading && fronts.length >= 2 && <button type="button" className="ghost" onClick={() => setComparing([fronts[0], fronts[fronts.length - 1]])}><Columns2 />Compare photos</button>}
+      </div>
 
-      {!loading && all.length >= 2 && (
+      {checks.length > 0 && (
+        <div className="bc-list">
+          <p className="ph-h">Your checks</p>
+          {checks.slice(0, 8).map((c) => (
+            <button key={c.id} type="button" className="bc-row" onClick={() => setSheet(c.checkedOn)}>
+              <span className="d">{dayShort(c.checkedOn)}{c.slot && <span className="tag">{c.slot}</span>}</span>
+              <span className="v">{[c.waistCm != null && `Waist ${len.fmt(c.waistCm)}`, c.bodyFatPct != null && `${c.bodyFatPct}% fat`].filter(Boolean).join(" · ") || "Photos only"}</span>
+              <ArrowRight />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!loading && fronts.length >= 2 && (
         <div className="ph-progress">
           <p className="ph-h">Your progress so far</p>
-          <PhotoPair a={all[0]} b={all[all.length - 1]} weights={weights} />
-          <button type="button" className="ghost" onClick={() => setComparing([all[0], all[all.length - 1]])}><Columns2 />Compare other photos</button>
+          <PhotoPair a={fronts[0]} b={fronts[fronts.length - 1]} weights={weights} />
         </div>
       )}
 
@@ -230,11 +279,12 @@ function Photos({ plan, today, weights }: { plan: ActivePlanDto; today: string; 
           <p className="ph-h">Cycle {c.cycleNumber}<span>{dayShort(c.startDate)} – {dayShort(c.endDate)}</span></p>
           <div className="photos">
             {MEDIA_SLOTS.map(({ label }) => {
-              const m = media.find((x) => x.cycle === c.cycleNumber && x.label === label);
+              const m = front(c.cycleNumber, label);
+              const latestFront = fronts[fronts.length - 1];
               return m ? (
-                <button key={label} type="button" className="ph filled open" aria-label={`Compare ${photoName(m)}`}
-                  onClick={() => setComparing([m, all[all.length - 1] === m ? all[0] : all[all.length - 1]])}>
-                  <MediaView m={m} /><span className="lbl">{label}</span>
+                <button key={label} type="button" className="ph filled open" aria-label={`Compare cycle ${c.cycleNumber} ${label}`}
+                  onClick={() => { const a = fromSlot(m); setComparing([a, latestFront.path === a.path ? fronts[0] : latestFront]); }}>
+                  <MediaView m={{ ...m, name: label }} /><span className="lbl">{label}</span>
                 </button>
               ) : <div key={label} className="ph past"><b>{label}</b>No photo</div>;
             })}
@@ -242,14 +292,22 @@ function Photos({ plan, today, weights }: { plan: ActivePlanDto; today: string; 
         </div>
       ))}
 
-      <p className="help" style={{ marginTop: 10 }}>Photos up to 10 MB. Videos up to 30 seconds and 50 MB. Every cycle's photos are kept. {mediaInCloud() ? "Saved to your account, so they show on any device you sign in on." : "Kept on this device (dev mode)."}</p>
-      <CompareSheet key={comparing?.map((m) => m.path).join() ?? ""} all={all} start={comparing} weights={weights} onClose={() => setComparing(null)} />
+      <p className="help" style={{ marginTop: 10 }}>Front, side and back photos up to 10 MB, videos up to 30 seconds. Every cycle's photos are kept. {mediaInCloud() ? "Saved to your account, so they show on any device you sign in on." : "Kept on this device (dev mode)."}</p>
+      <CompareSheet key={comparing?.map((m) => m.path).join() ?? ""} all={photos} start={comparing} weights={weights} onClose={() => setComparing(null)} />
+      <Sheet open={sheet !== null} onClose={() => setSheet(null)} label="Body check">
+        {sheet !== null && (
+          <BodyCheckSheet key={sheet} plan={plan} today={today} initialDate={sheet} checks={checks}
+            slotMedia={media.filter((m) => m.cycle === plan.cycleNumber || checks.some((c) => c.cycleNumber === m.cycle))} checkMedia={extra}
+            onChanged={async () => { const r = await bQ.refetch(); datesRef.current = r.data?.bodyChecks.filter((c) => !c.slot).map((c) => c.checkedOn) ?? datesRef.current; await load(); }} onDone={() => setSheet(null)} />
+        )}
+      </Sheet>
     </>
   );
 }
 
 export function ProgressPage() {
   const plan = usePlan().plan!;
+  const [params] = useSearchParams();
   const units = useUnits();
   const sheets = useSheets();
   const today = useMemo(() => localToday(), []);
@@ -309,8 +367,8 @@ export function ProgressPage() {
             <div className="wchart"><WeightChart plan={plan} weights={weights} toDisplay={units.toDisplay} /></div>
           </section>
           <section className="card fadein" style={{ "--d": ".08s" } as CSSProperties}>
-            <div className="card-h"><div><h3>Progress photos</h3><p>Same spot, same light. Private to you.</p></div></div>
-            <Photos plan={plan} today={today} weights={sorted} />
+            <div className="card-h"><div><h3>Body checks</h3><p>Photos, waist and body fat. Same spot, same light. Private to you.</p></div></div>
+            <BodyChecks plan={plan} today={today} weights={sorted} openNow={params.get("check") === "1"} />
           </section>
         </div>
         <div className="acol">

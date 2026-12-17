@@ -69,6 +69,7 @@ export interface ActivePlanDto {
     targetWeightKg: number | null;
     startWeightKg: number;
     heightCm: number;
+    sex: "MALE" | "FEMALE";
     sessionMinutes: number;
     sleepHours: number;
     equipment: string;
@@ -201,6 +202,8 @@ export interface CycleCheckinDto {
   targetWeightKg: number | null;
   dayRange: { min: number; max: number };
   eatingLog: { loggedDays: number; onTargetDays: number; suggested: EatingAdherence | null };
+  /** Waist (cm) and body-fat (points) change across the cycle's body checks. */
+  body: { waistCm: number | null; bodyFatPct: number | null };
   results: {
     startKg: number;
     endKg: number | null;
@@ -487,3 +490,19 @@ export interface WeeklyCheckinDto {
 export interface SwapOptionDto { exerciseId: string; name: string; equipment: string; sameMovement: boolean; reason: string; suggestedLoadKg: number | null }
 export interface EquipmentSwapDto { exerciseId: string; name: string; to: SwapOptionDto | null; options: SwapOptionDto[] }
 export interface AddableExerciseDto { exerciseId: string; name: string; equipment: string; family: string; pattern: string | null; suggestedLoadKg: number | null }
+
+export type BodyFatMethod = "VISUAL" | "NAVY";
+export interface BodyCheckDto {
+  id: string;
+  checkedOn: string;
+  cycleNumber: number | null;
+  slot: "Day 1" | "Week 3" | "Week 6" | null;
+  bodyFatPct: number | null;
+  method: BodyFatMethod | null;
+  waistCm: number | null;
+  neckCm: number | null;
+  hipCm: number | null;
+  chestCm: number | null;
+  armCm: number | null;
+  thighCm: number | null;
+}
