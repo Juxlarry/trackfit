@@ -397,6 +397,49 @@ export const planningTypeDefs = /* GraphQL */ `
     keep: [String!]
   }
 
+  enum WeeklyCheckinStatus { NOT_ENOUGH HOLD OFFER }
+  "An answered weekly check-in: an offer applied or kept."
+  type WeeklyCheckinAnswer {
+    week: Int!
+    changeKg: Float
+    "The change that was offered."
+    deltaKcal: Int!
+    applied: Boolean!
+    eating: EatingAdherence
+    kcalBefore: Int!
+    kcalAfter: Int!
+  }
+  "The weekly nutrition check-in (README Weekly check-ins, quick edits and body checks)."
+  type WeeklyCheckin {
+    cycleNumber: Int!
+    "Week of the cycle it looks back on, 1-5."
+    week: Int!
+    opensOn: String!
+    closesOn: String!
+    status: WeeklyCheckinStatus!
+    "Distinct days with a weigh-in, and days with 2+ meals logged, in the week."
+    weighIns: Int!
+    eatingDays: Int!
+    missingWeighIns: Int!
+    missingEatingDays: Int!
+    avgKg: Float
+    "Weekly change in kg against the comparison week."
+    changeKg: Float
+    "Signed weekly change the plan aims for."
+    plannedKg: Float!
+    "Average logged intake on the logged days."
+    intakeKcal: Int
+    "Change offered (0 unless status is OFFER)."
+    deltaKcal: Int!
+    currentKcal: Int!
+    newKcal: Int!
+    headline: String!
+    reason: String!
+    "This week's answer, once given."
+    answered: WeeklyCheckinAnswer
+    history: [WeeklyCheckinAnswer!]!
+  }
+
   "One 6-week cycle. A check-in can start the next one before endDate."
   type CycleSpan {
     cycleNumber: Int!
@@ -412,6 +455,8 @@ export const planningTypeDefs = /* GraphQL */ `
     exerciseSwapOptions(templateId: ID!, exerciseId: ID!, only: SwapFilter = ANY): ExerciseSwapChoices!
     "The week-6 check-in for the active cycle. today is the caller's local date (YYYY-MM-DD)."
     cycleCheckin(today: String!): CycleCheckin
+    "The weekly check-in open today (plan days 7, 14, 21, 28, 35, for 3 days), or null. today is the caller's local date."
+    weeklyCheckin(today: String!): WeeklyCheckin
     "What the next cycle would look like with these answers. Nothing is saved. details: the fine-tune answers, for a quick start user who never gave them."
     previewNextCycle(today: String!, answers: CheckinAnswersInput!, details: TrainingDetailsInput): CyclePreview!
     "Generates a plan without saving it. No sign-in needed (used before sign-up and by the mobile app)."
@@ -445,6 +490,8 @@ export const planningTypeDefs = /* GraphQL */ `
     resetWeekSchedule(date: String!): ActivePlan!
     "Closes the cycle and builds the next one from the check-in. Returns the new plan."
     completeCheckin(today: String!, answers: CheckinAnswersInput!, startDate: String!, details: TrainingDetailsInput): ActivePlan!
+    "Apply or keep this week's offer. eating: the optional 'How did eating go?' answer; HARD never cuts."
+    answerWeeklyCheckin(today: String!, week: Int!, apply: Boolean!, eating: EatingAdherence): WeeklyCheckin!
     "HH:MM 24-hour, or null to turn reminders off."
     setWorkoutReminder(time: String): ActivePlan!
   }

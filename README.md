@@ -398,6 +398,21 @@ Each step is a separate commit:
 4. Quick edits in the app: the sheet, supersets, Add and Remove.
 5. Body checks.
 
+### Weekly check-in as built (steps 1 of 5)
+
+- **Engine:** `engine/weekly.ts` (`weeklyCheck`, `openWeeklyCheckin`, `weeklySignal`). Week n opens on plan day 7n (day 0 is the start date), counted back from `endDate` like the week-6 check-in, so a break moves it.
+- **Counting:**
+  - Several weigh-ins on one day count as one; they're averaged first.
+  - A logged eating day has 2 or more distinct meals (Breakfast, Lunch, Dinner, Snack) ticked or logged. Members without Fuel set up are counted from logged foods alone (`eatingDays` in `nutrition.service.ts`).
+- **Comparing weeks:** when the previous week had too few weigh-ins, the change is measured against the latest earlier week that had enough, then divided by the weeks between them, so it's always a change per week.
+- **Two weeks before a cut:** week 1's result never counts as one of the two, so the earliest cut is at the week-3 check-in. Applying a change starts the count again. Keeping an offer doesn't.
+- **What's stored:** only answered offers (`tracking.weekly_checkins`, `sql/018_weekly_checkins.sql`). Holds and "not enough data" are worked out again each time and never saved. Applying one updates `generated_programs.kcal_offset` and the active nutrition targets in one transaction.
+- **Week 6:** `planNextCycle` skips its pace correction when any weekly change was applied, and says so in the calorie line.
+- **API:** `weeklyCheckin(today)` and `answerWeeklyCheckin(today, week, apply, eating)`.
+- **Found while building:** at a Moderate or Ambitious loss pace, most members' targets already sit at the 75%-of-TDEE floor, so a weekly cut has no room and the check-in holds with "already at the lowest we plan for". Easing off still works. At a Steady pace there's room. This is how the existing targets work, not new behaviour.
+- **Not yet:** the Today card, the push and the "How did eating go?" question in the app (step 2).
+- **Checked:** 16 engine tests (every row of the rule table, two weeks before a cut, eat to the target first, Hard, the caps, the floor, breaks), a week-6 test, and an integration test (not enough data, offer, apply, the new target on the plan, answering twice, and after it closes). 118 unit and 50 integration tests pass.
+
 ### Check-in and body decisions
 
 Decided by the App Owner in December 2026, all as proposed:

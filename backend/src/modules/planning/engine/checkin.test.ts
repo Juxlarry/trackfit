@@ -92,6 +92,14 @@ test("next cycle: new weight lowers calories, slow loss cuts 150 more, offset ca
   assert.ok(floor.kcal >= 1250, "the safety floor still wins");
 });
 
+test("next cycle: weekly check-ins replace the cycle-wide pace correction", () => {
+  const weekly = planNextCycle({ ...base, prevKcalOffset: -100, results: res({ changeKg: -1 }), answers, weeklyChanges: [-100] });
+  assert.equal(weekly.kcalOffset, -100, "the weekly change carries; no extra -150");
+  assert.match(weekly.changes.find((c) => c.icon === "flame")!.why, /1 weekly check-in already adjusted calories this cycle \(-100 kcal in total\)/);
+  // Offers that were kept (no applied change) don't count.
+  assert.equal(planNextCycle({ ...base, results: res({ changeKg: -1 }), answers, weeklyChanges: [] }).kcalOffset, -150);
+});
+
 test("next cycle: days, sets, rotation and the change list", () => {
   const easy = planNextCycle({ ...base, results: res({}), answers: { ...answers, feel: "TOO_EASY", days: 3 } });
   assert.equal(easy.days, 3);

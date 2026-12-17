@@ -199,6 +199,8 @@ export function planNextCycle(p: {
   startDate: string;
   today: string;
   units?: Units;
+  /** Calorie changes applied at weekly check-ins this cycle (engine/weekly.ts). */
+  weeklyChanges?: number[];
 }): NextCycle {
   const { results: r, answers: a, units = "METRIC" } = p;
   const changes: CycleChange[] = [];
@@ -214,7 +216,12 @@ export function planNextCycle(p: {
   }
 
   const goalChanged = training.goal !== p.training.goal;
-  const corr = goalChanged ? { delta: 0, why: "New goal, new calorie target." } : kcalCorrection(p.training.goal, r, a.eating, units);
+  // Weekly check-ins already corrected calories against the pace as the cycle went, so the cycle-wide correction is skipped.
+  const weekly = (p.weeklyChanges ?? []).filter((d) => d !== 0);
+  const weeklyTotal = weekly.reduce((x, y) => x + y, 0);
+  const corr = goalChanged ? { delta: 0, why: "New goal, new calorie target." }
+    : weekly.length ? { delta: 0, why: `${weekly.length} weekly check-in${weekly.length > 1 ? "s" : ""} already adjusted calories this cycle (${weeklyTotal > 0 ? "+" : ""}${weeklyTotal} kcal in total), so there's no further correction.` }
+    : kcalCorrection(p.training.goal, r, a.eating, units);
   const kcalOffset = goalChanged ? 0 : Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, p.prevKcalOffset + corr.delta));
   const targets = computeTargets(training, a.days, kcalOffset);
   const kcalWhy = a.eating === "HARD" && corr.delta === 0 && !goalChanged

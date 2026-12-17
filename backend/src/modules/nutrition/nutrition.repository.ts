@@ -220,6 +220,16 @@ export async function foodKcalByDay(userId: string, fromIso: string, toIso: stri
   return new Map(rows.map((r) => [r.d, r.kcal]));
 }
 
+/** Logged food per day: calories and which meals (slots) had something logged. */
+export async function foodByDaySlots(userId: string, fromIso: string, toIso: string): Promise<Map<string, { kcal: number; slots: string[] }>> {
+  const { rows } = await pool.query(
+    `SELECT to_char(entry_date,'YYYY-MM-DD') AS d, SUM(kcal)::int AS kcal, array_agg(DISTINCT slot) AS slots FROM nutrition.food_logs
+     WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 GROUP BY entry_date`,
+    [userId, fromIso, toIso],
+  );
+  return new Map(rows.map((r) => [r.d, { kcal: r.kcal, slots: r.slots }]));
+}
+
 export interface CustomFoodRow { id: string; name: string; kcal: number; proteinG: number; carbsG: number; fatG: number }
 
 const toCustom = (r: Record<string, never>): CustomFoodRow => ({ id: r.id, name: r.name, kcal: r.kcal, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g });

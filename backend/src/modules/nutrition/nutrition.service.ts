@@ -1,12 +1,12 @@
 import { pool } from "../../shared/db/pool.js";
 import { badInput, fuelSetupNeeded, notFound } from "../../shared/errors.js";
 import {
-  MEAL_SLOTS, addDaysIso, menuFor, sessionOnDate, swapOptions, type DayMenu, type DietInput, type MealSlot, type Recipe,
+  MEAL_SLOTS, addDaysIso, menuFor, sessionOnDate, swapOptions, type DayMenu, type DietInput, type EatingDay, type MealSlot, type Recipe,
 } from "../planning/engine/index.js";
 import { foodByKey, foodNumbers, waterInWords, waterTargetMl } from "../planning/engine/foods.js";
 import { getActiveProgram, getIntake, listActiveSessions, listScheduleSwaps } from "../planning/planning.repository.js";
 import {
-  deleteFoodLog, foodKcalByDay, getActiveNutritionPlan, getCustomFood, getDietaryProfile, getFoodLog, getWaterMl, insertFoodLog,
+  deleteFoodLog, foodByDaySlots, foodKcalByDay, getActiveNutritionPlan, getCustomFood, getDietaryProfile, getFoodLog, getWaterMl, insertFoodLog,
   listCustomFoods, listFoodLogs, listMealEntries, listRecipes, recentFoodLogs, setWaterMl, slotStillReplaced, updateFoodLog,
   upsertCustomFood, upsertMealEntry, type CustomFoodRow, type FoodLogRow, type MealEntryRow, type NewFoodLog, type NutritionPlanRow,
 } from "./nutrition.repository.js";
@@ -265,6 +265,31 @@ export async function eatenKcalByDay(userId: string, fromIso: string, toIso: str
       ? menuWith(d, day, diet, plan, recipes).items.filter((it) => it.eaten && !it.skipped).reduce((a, it) => a + it.kcal, 0)
       : 0;
     out.push(planned + (foods.get(d) ?? 0));
+  }
+  return out;
+}
+
+/**
+ * Per day: calories eaten and how many meals had something eaten or logged
+ * (distinct slots: ticked planned meals plus logged foods). The weekly
+ * check-in counts a day as logged with 2 or more. Works without Fuel set up,
+ * from logged foods alone.
+ */
+export async function eatingDays(userId: string, fromIso: string, toIso: string): Promise<EatingDay[]> {
+  const [diet, plan, foods] = await Promise.all([getDietaryProfile(userId), getActiveNutritionPlan(userId), foodByDaySlots(userId, fromIso, toIso)]);
+  const menu = diet && plan ? { diet, plan, recipes: await listRecipes(), entries: await listMealEntries(userId, fromIso, toIso) } : null;
+  const out: EatingDay[] = [];
+  for (let d = fromIso; d <= toIso; d = addDaysIso(d, 1)) {
+    const slots = new Set(foods.get(d)?.slots ?? []);
+    let kcal = foods.get(d)?.kcal ?? 0;
+    const day = menu?.entries.filter((e) => e.date === d) ?? [];
+    if (menu && day.some((e) => e.eaten && !e.skipped)) {
+      for (const it of menuWith(d, day, menu.diet, menu.plan, menu.recipes).items.filter((i) => i.eaten && !i.skipped)) {
+        kcal += it.kcal;
+        slots.add(it.slot);
+      }
+    }
+    out.push({ date: d, kcal, meals: slots.size });
   }
   return out;
 }

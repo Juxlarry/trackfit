@@ -346,6 +346,7 @@ model GeneratedProgram {
   templates WorkoutTemplate[]
   swaps     ScheduleSwap[]
   pauses    ProgramPause[]
+  weeklyCheckins WeeklyCheckin[]
   checkin   CycleCheckin?     @relation("CheckinOf")
 
   @@schema("tracking")
@@ -642,6 +643,26 @@ model CycleCheckin {
 
   @@index([userId])
   @@map("cycle_checkins")
+  @@schema("tracking")
+}
+
+/// An answered weekly nutrition check-in (sql/018_weekly_checkins.sql): an offer applied or kept.
+model WeeklyCheckin {
+  programId  String
+  weekNo     Int      @db.SmallInt
+  userId     String
+  changeKg   Float?
+  deltaKcal  Int
+  applied    Boolean
+  eating     String?
+  kcalBefore Int
+  kcalAfter  Int
+  createdAt  DateTime @default(now())
+
+  program GeneratedProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@id([programId, weekNo])
+  @@map("weekly_checkins")
   @@schema("tracking")
 }
 

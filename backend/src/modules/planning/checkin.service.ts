@@ -10,7 +10,7 @@ import { archiveActiveNutritionPlan, getActiveNutritionPlan, insertNutritionPlan
 import { eatenKcalByDay } from "../nutrition/nutrition.service.js";
 import {
   archiveActiveProgram, cycleLogs, getActiveProgram, getIntake, insertCheckin, insertGeneratedTemplates, insertProgram,
-  listActiveSessions, listPauses, listScheduleSwaps, saveTrainingDetails, updateIntakeForCycle,
+  listActiveSessions, listPauses, listScheduleSwaps, listWeeklyCheckins, saveTrainingDetails, updateIntakeForCycle,
 } from "./planning.repository.js";
 import { CYCLE_DAYS, getActivePlan, pickTrainingDetails, type ActivePlan } from "./planning.service.js";
 
@@ -78,10 +78,12 @@ async function next(userId: string, today: string, answers: CheckinAnswers, unit
     const issue = targetWeightIssue({ ...intake.training, weightKg: results.endKg ?? intake.training.weightKg, targetWeightKg: answers.newTargetKg ?? null }, units);
     if (issue) throw badInput(issue, [{ field: "newTargetKg", message: issue }]);
   }
+  const weekly = await listWeeklyCheckins(program.id);
   const plan = planNextCycle({
     training: intake.training, results, answers, onboardingDays: program.onboardingDays, currentDays: program.daysPerWeek,
     cycleNumber: program.cycleNumber, currentKcal: nplan.dailyKcal, prevKcalOffset: program.kcalOffset,
     sets: logs.sets, startDate: program.startDate, today, units,
+    weeklyChanges: weekly.filter((w) => w.applied).map((w) => w.kcalAfter - w.kcalBefore),
   });
   return { ...ctx, plan };
 }

@@ -8,3 +8,4 @@ export * from "./swaps.js";
 export * from "./progression.js";
 export * from "./cycle.js";
 export * from "./board.js";
+export * from "./weekly.js";

@@ -391,6 +391,53 @@ test("activities: estimated vs entered calories and validation", async () => {
   assert.equal(del.deleteActivity, true);
 });
 
+test("weekly check-in: offer from a week's data, apply once, and the target moves", async () => {
+  const ama = await newUser("Ama");
+  await ok(ONBOARD, { i: { displayName: "Ama", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, ama);
+  const WEEKLY = `query($t:String!){ weeklyCheckin(today:$t){ week status weighIns eatingDays missingWeighIns missingEatingDays
+    changeKg plannedKg deltaKcal currentKcal newKcal headline reason answered{ applied deltaKcal kcalBefore kcalAfter } } }`;
+  assert.equal((await ok(WEEKLY, { t: today }, ama)).weeklyCheckin, null, "day 0: nothing open");
+
+  // Day 14: week 2's check-in. Week 1 at 81, week 2 at 79.5: losing faster than the plan.
+  const start = addDaysIso(today, -14);
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2, end_date = $3 WHERE user_id = $1 AND status = 'ACTIVE'`, [ama, start, addDaysIso(start, 41)]);
+  const at = (k: number) => `${addDaysIso(start, k)}T07:00:00Z`;
+  const thin = (await ok(WEEKLY, { t: today }, ama)).weeklyCheckin;
+  assert.equal(thin.week, 2);
+  assert.equal(thin.status, "NOT_ENOUGH");
+  assert.deepEqual([thin.missingWeighIns, thin.missingEatingDays], [3, 3]);
+
+  for (const [k, kg] of [[0, 81], [2, 81], [4, 81], [7, 79.5], [9, 79.5], [11, 79.5]] as const) {
+    await pool.query(`INSERT INTO tracking.weight_entries (user_id, recorded_at, weight_kg) VALUES ($1, $2, $3)`, [ama, at(k), kg]);
+  }
+  for (const k of [7, 8, 9]) {
+    for (const slot of ["BREAKFAST", "DINNER"]) {
+      await pool.query(
+        `INSERT INTO nutrition.food_logs (user_id, entry_date, slot, name, portion_label, quantity, kcal) VALUES ($1, $2, $3, 'Rice and stew', '1 plate', 1, 700)`,
+        [ama, addDaysIso(start, k), slot],
+      );
+    }
+  }
+  const w = (await ok(WEEKLY, { t: today }, ama)).weeklyCheckin;
+  assert.equal(w.status, "OFFER", w.reason);
+  assert.deepEqual([w.weighIns, w.eatingDays, w.changeKg], [3, 3, -1.5]);
+  assert.ok(w.deltaKcal > 0 && w.newKcal === w.currentKcal + w.deltaKcal);
+  assert.match(w.headline, /Raise your target/);
+
+  const ANSWER = `mutation($t:String!,$w:Int!,$a:Boolean!){ answerWeeklyCheckin(today:$t, week:$w, apply:$a){ status answered{ applied kcalBefore kcalAfter } } }`;
+  const done = (await ok(ANSWER, { t: today, w: 2, a: true }, ama)).answerWeeklyCheckin;
+  assert.deepEqual(done.answered, { applied: true, kcalBefore: w.currentKcal, kcalAfter: w.newKcal });
+  const plan = (await ok(`{ myPlan { targets { kcal } } }`, {}, ama)).myPlan;
+  assert.equal(plan.targets.kcal, w.newKcal);
+  const { rows } = await pool.query(`SELECT kcal_offset FROM tracking.generated_programs WHERE user_id = $1 AND status = 'ACTIVE'`, [ama]);
+  assert.equal(rows[0].kcal_offset, 100);
+
+  const again = await gql(ANSWER, { t: today, w: 2, a: true }, ama);
+  assert.equal(again.errors?.[0].extensions.code, "BAD_USER_INPUT", "answered once only");
+  const shut = await gql(ANSWER, { t: addDaysIso(today, 3), w: 2, a: true }, ama);
+  assert.equal(shut.errors?.[0].extensions.code, "BAD_USER_INPUT", "closed after 3 days");
+});
+
 test("week-6 check-in: results, preview, then cycle 2 built from them", async () => {
   const kofi = await newUser("Kofi");
   await ok(ONBOARD, { i: { displayName: "Kofi", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, kofi);

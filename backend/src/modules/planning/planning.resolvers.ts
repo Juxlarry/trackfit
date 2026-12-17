@@ -7,8 +7,9 @@ import {
   type ActivePlan, type OnboardingSubmission,
 } from "./planning.service.js";
 import { completeCheckin, getCheckin, previewNextCycle } from "./checkin.service.js";
+import { answerWeeklyCheckin, getWeeklyCheckin } from "./weekly.service.js";
 import { listCycles } from "./planning.repository.js";
-import type { CheckinAnswers } from "./engine/index.js";
+import type { CheckinAnswers, EatingAdherence } from "./engine/index.js";
 
 /** GraphQL leaves optional fields undefined; keep the stored answers explicit. */
 const toAnswers = (a: CheckinAnswers): CheckinAnswers => ({
@@ -100,6 +101,10 @@ export const planningResolvers = {
       const userId = requireUser(ctx).id;
       return (await getActivePlan(userId)) ? getCheckin(userId, args.today) : null;
     },
+    weeklyCheckin: async (_p: unknown, args: { today: string }, ctx: GraphQLContext) => {
+      const user = requireUser(ctx);
+      return getWeeklyCheckin(user.id, args.today, user.units);
+    },
     previewNextCycle: async (_p: unknown, args: { today: string; answers: CheckinAnswers; details?: DetailsArg | null }, ctx: GraphQLContext) => {
       const user = requireUser(ctx);
       const next = await previewNextCycle(user.id, args.today, toAnswers(args.answers), user.units, args.details ? toDetails(args.details) : null);
@@ -175,6 +180,10 @@ export const planningResolvers = {
     completeCheckin: async (_p: unknown, args: { today: string; answers: CheckinAnswers; startDate: string; details?: DetailsArg | null }, ctx: GraphQLContext) => {
       const user = requireUser(ctx);
       return presentPlan(await completeCheckin(user.id, args.today, toAnswers(args.answers), args.startDate, user.units, args.details ? toDetails(args.details) : null));
+    },
+    answerWeeklyCheckin: async (_p: unknown, args: { today: string; week: number; apply: boolean; eating?: EatingAdherence | null }, ctx: GraphQLContext) => {
+      const user = requireUser(ctx);
+      return answerWeeklyCheckin(user.id, args.today, args.week, args.apply, args.eating ?? null, user.units);
     },
     setWorkoutReminder: async (_p: unknown, args: { time?: string | null }, ctx: GraphQLContext) =>
       presentPlan(await setWorkoutReminder(requireUser(ctx).id, args.time ?? null)),

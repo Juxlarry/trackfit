@@ -495,3 +495,33 @@ export async function userUnits(userId: string, db: Db = pool): Promise<"METRIC"
   const { rows } = await db.query<{ units: string }>(`SELECT units FROM identity.users WHERE id = $1`, [userId]);
   return rows[0]?.units === "IMPERIAL" ? "IMPERIAL" : "METRIC";
 }
+
+// ── Weekly check-ins (sql/018_weekly_checkins.sql) ─────────────────────────
+
+export interface WeeklyCheckinRow {
+  week: number; changeKg: number | null; deltaKcal: number; applied: boolean; eating: string | null; kcalBefore: number; kcalAfter: number;
+}
+
+export async function listWeeklyCheckins(programId: string, db: Db = pool): Promise<WeeklyCheckinRow[]> {
+  const { rows } = await db.query(
+    `SELECT week_no, change_kg, delta_kcal, applied, eating, kcal_before, kcal_after FROM tracking.weekly_checkins
+     WHERE program_id = $1 ORDER BY week_no`,
+    [programId],
+  );
+  return rows.map((r) => ({
+    week: r.week_no, changeKg: r.change_kg === null ? null : Number(r.change_kg), deltaKcal: r.delta_kcal, applied: r.applied,
+    eating: r.eating, kcalBefore: r.kcal_before, kcalAfter: r.kcal_after,
+  }));
+}
+
+export async function insertWeeklyCheckin(db: Db, p: { programId: string; userId: string } & WeeklyCheckinRow): Promise<void> {
+  await db.query(
+    `INSERT INTO tracking.weekly_checkins (program_id, week_no, user_id, change_kg, delta_kcal, applied, eating, kcal_before, kcal_after)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [p.programId, p.week, p.userId, p.changeKg, p.deltaKcal, p.applied, p.eating, p.kcalBefore, p.kcalAfter],
+  );
+}
+
+export async function setProgramKcalOffset(db: Db, programId: string, kcalOffset: number): Promise<void> {
+  await db.query(`UPDATE tracking.generated_programs SET kcal_offset = $2, updated_at = now() WHERE id = $1`, [programId, kcalOffset]);
+}
