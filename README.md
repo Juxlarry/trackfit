@@ -217,6 +217,202 @@ The repo lives at [github.com/Juxlarry/trackfit](https://github.com/Juxlarry/tra
 - **Web**: not deployed from GitHub. Build and run `firebase deploy` from `web/` (step 4 above).
 - **CI**: `.github/workflows/ci.yml` type-checks and tests both apps on every push and pull request.
 
+## Weekly check-ins, quick edits and body checks (spec)
+
+**Status: approved December 2026.** To be built on `feature/weekly-checkin-quick-edits`. The choices are listed under [Check-in and body decisions](#check-in-and-body-decisions).
+
+### Why
+
+A side-by-side look at a leading paid training app in December 2026 showed three gaps where TrackFit already has the engine but not the feature:
+1. **Calories only change at the week-6 check-in.** Someone whose loss stalls in week 2 waits a month to hear about it, and logging weigh-ins in between changes nothing.
+2. **A workout changes one exercise at a time.** Short on time, or the barbells are taken: today that means swapping or skipping exercises one by one.
+3. **Progress tracks weight and one photo per slot.** When the scale doesn't move, nothing shows fat loss or muscle gain.
+
+### 1. Weekly nutrition check-in
+
+**Today:** `checkin.ts` corrects calories once per cycle, at day 40, by ±150 kcal against the planned pace.
+
+**When it opens:**
+- On plan days 7, 14, 21, 28 and 35, and stays open 3 days. Day 40 onwards belongs to the week-6 check-in.
+- It appears as a Today card ("Your week 2 check-in") and a push at the weigh-in time. It never blocks anything, and ignoring it changes nothing.
+- A break moves it with the cycle, as it does the week-6 check-in.
+
+**Enough data** means, for the 7 days just finished:
+- **3 or more weigh-ins**, and
+- **3 or more logged eating days:** days where at least 2 meals were ticked as eaten or had food logged.
+
+Without enough data, the card says "Your target stays at 1,820 kcal this week", names what's missing ("2 more weigh-ins") and offers **Log weigh-in**. Nothing is adjusted.
+
+**The trend:**
+- This week's average weigh-in against last week's average. If last week had fewer than 3 weigh-ins, the latest week that had 3 is used. With none, the target holds.
+- **Week 1 never adjusts.** The first week's drop is mostly water and food volume, so adjustments start at the week-2 check-in.
+
+**The rule** (pace is the plan's `weeklyRateKg`):
+
+| Goal | This week | Change |
+|---|---|---|
+| Lose fat | Lost less than half the pace, or gained | −100 kcal |
+| Lose fat | Lost more than 1.5× the pace | +100 kcal |
+| Build muscle | Gained less than half the pace, or lost | +100 kcal |
+| Build muscle | Gained more than 1.5× the pace | −100 kcal |
+| Maintain or recomp | Moved more than 0.4 kg either way | 100 kcal against the move |
+| Anything else | | Hold |
+
+**Guards:**
+- **Two weeks before tightening.** A cut (−100 when losing, or when maintaining and gaining) needs the same result at 2 check-ins in a row, because one slow week is often water. Easing off when losing too fast happens after one week, since that's the safe direction.
+- **Eat to the target first.** If logged intake averaged more than 10% above the target, the target isn't tightened: "You averaged 2,050 kcal against 1,820. Hitting the target is the next step."
+- **Hard to follow never tightens.** One optional question, "How did eating go?" (Most days, Some days, Hard). Hard holds, as at the week-6 check-in.
+- **Limits:** weekly changes add up to at most ±300 kcal within a cycle. The existing floors (1,500 kcal for men and 1,250 for women, and 75% of TDEE when losing) and the ±450 running cap still apply.
+- **Macros:** protein stays the same. Fat stays at 27% of calories and carbs take the rest, as in `computeTargets`.
+
+**Ask first, always**, like progression offers: "Down 0.1 kg this week against a plan of 0.4. Lower your target by 100 kcal to 1,720?" with **Apply** and **Keep 1,820**. A hold only informs.
+
+**What an applied change updates:**
+- `generated_programs.kcal_offset` and the active `nutrition_plans` targets.
+- Fuel's menu is built from the targets when it's read (`menuFor`), so portions follow straight away.
+- Quick-start accounts without a menu still get the new number.
+
+**With the week-6 check-in:** if any weekly change was applied during the cycle, the day-40 pace correction is skipped, because the weekly changes already did that job. The results screen lists them ("3 check-ins, −200 kcal in total").
+
+### 2. Quick edits for today's workout
+
+**Today:**
+- An exercise can be swapped for this workout or the rest of the cycle, with an equipment filter per exercise.
+- Sessions always run to the length chosen at onboarding.
+- The plan reveal promises "supersets on the small ones" for sessions of 45 minutes or less, but sessions have no supersets.
+
+A **Quick edits** button (lightning icon) in the workout header and the session preview opens a sheet with two choices:
+- Both apply to **this workout only**. Nothing is saved to the plan.
+- They only touch exercises with no ticked sets.
+
+**Save time:**
+- Pick the time you have: **20, 30 or 45 minutes**. Only lengths shorter than the session's estimate show.
+- The engine trims in this order until the estimate fits:
+  1. Pairs accessory exercises into supersets. They must be from different families (biceps with triceps, never two leg curls), and never two that each need a machine, cable or bench station.
+  2. Cuts rest on accessories to 60 s.
+  3. Takes 1 set off accessories, never below 2.
+  4. Drops accessories from the end of the session, one at a time.
+  5. Main lifts and core always keep their planned sets. If it still doesn't fit, the warm-up switches to its 3-minute version.
+- **Preview before applying:** "45 → 30 min: Leg extension and Calf raise as a superset, 1 set less on 2 exercises, Lying leg curl dropped." **Apply** or **Cancel**. Undo stays available until a changed exercise has a ticked set.
+- **The time estimate:**
+  - each set is 40 s of work (or its timed hold) plus the plan's rest;
+  - a superset shares one rest after each round;
+  - each exercise adds 1 minute to set up;
+  - the warm-up is added on top.
+
+  The session preview's "45 min" comes from the same function.
+
+**Equipment unavailable:**
+- Lists only the equipment today's session uses, such as **Barbell, Bench, Cable, Machine**. Tick what's taken or missing.
+- Each affected exercise moves to its top swap option without that equipment (`exerciseSwapOptions` with an exclusion list). If there isn't one, it's marked **Skip today**.
+- A preview lists every change. Tap a row to pick another option or keep the original, then **Apply**.
+- Changes are logged as one-off swaps (`replacesExerciseId`), so history shows "DB bench press, swapped for Bench press".
+- **Bench** is a new equipment tag. Today's tags are barbell, machine, cable, dumbbell, band and bodyweight, and nothing records that bench presses, incline presses and hip thrusts need a bench.
+
+**On each exercise's menu,** next to Swap and How:
+- **Superset with…:** pick another exercise in the session that has no ticked sets. They show together, sets alternate, and the rest comes after each round.
+- **Add exercise:** search the library or browse by muscle. It's added at the end with 3 sets of 8-12, for this workout only.
+- **Remove:** for today only. The same as skipping its sets, but tidier.
+
+**Progression:** an exercise trimmed by Save time neither counts as steady nor resets the count. Supersets on their own don't affect progression.
+
+### 3. Body checks: photos, measurements and body fat
+
+**Today:**
+- Each cycle has 3 photo or video slots (Day 1, Week 3, Week 6), with one file each.
+- Weigh-ins have a `body_fat_percent` column that only MVP 1's `/weight` page fills.
+- There are no measurements.
+
+**A body check is one entry with:**
+- **Date:** today by default. Any past date is allowed.
+- **Photos: Front, Side and Back,** each optional, with today's file limits. A video stays possible as an optional 4th tile.
+- **Body fat** (optional), worked out one of two ways:
+  - **Visual:** a slider across the five illustrated body types from onboarding, giving a percentage within that type's range for the member's sex. Labelled as an estimate.
+  - **Measurements:** waist and neck, plus hips for women, with height from the profile. The US Navy formula gives the percentage live, in the member's units.
+- **Waist,** worth logging on its own as the best home measure of fat loss. Progress shows a waist trend under the weight trend.
+- **More measurements** (optional, folded away): chest, arm and thigh.
+
+**The slots stay.** Day 1, Week 3 and Week 6 keep their reminders:
+- a body check saved within 3 days of a slot fills that slot;
+- any other body check is kept as an extra entry;
+- existing single photos move into the Front tile.
+
+**Where it shows:**
+- **Progress:**
+  - a **Body** card with the latest body fat and waist, and their trends;
+  - **Add body check**;
+  - a history list where any entry opens;
+  - the existing compare-any-two, now per pose.
+- **Today:** the photo reminder card opens a body check.
+- **Week-6 check-in:** the results add "Waist −3 cm" and the body-fat change when the cycle has two entries.
+
+**Not used for the plan:** body fat doesn't change calorie targets automatically. The onboarding level still does.
+
+**Privacy:**
+- Photos keep today's owner-only storage rules.
+- Measurements are never shown in clubs or shares.
+- Coaches see them only where the client's existing data-sharing consent covers progress.
+
+### Technical outline
+
+- **Engine (pure, unit-tested):**
+  - `checkin.ts`: `weeklyCheck({ goal, pace, weights, eatingDays, intakeAvgKcal, targetKcal, previousChecks })` returns `{ status: "NOT_ENOUGH" | "HOLD" | "OFFER", deltaKcal, changeKg, missing, reason }`.
+  - `quickEdits.ts`:
+    - `estimateMinutes(session)`;
+    - `saveTime(session, minutes)` returns the edited session and a list of changes;
+    - `withoutEquipment(session, excluded, ctx)` builds on `exerciseSwapOptions`.
+  - `body.ts`: `navyBodyFat({ sex, heightCm, waistCm, neckCm, hipCm })` and `visualBodyFat(sex, slider)`.
+  - A `BENCH` tag in the swap equipment table.
+- **Database (`sql/018_weekly_checkins_body_checks.sql`):**
+  - `tracking.weekly_checkins (program_id, week_no, status, change_kg, delta_kcal, applied, eating, created_at)`, unique on `(program_id, week_no)`.
+  - `tracking.body_checks (id, user_id, checked_on, cycle_number, slot, body_fat_pct, method, waist_cm, neck_cm, hip_cm, chest_cm, arm_cm, thigh_cm, created_at)`. `method` is `VISUAL` or `NAVY`. Photos stay in Firebase Storage under `…/body-checks/{id}/{pose}`.
+  - `tracking.progress_photos` gains `pose`, for the reminder logic.
+  - `tracking.workout_sessions` gains `quick_edits JSONB` (the time chosen, supersets, dropped exercises, excluded equipment). History and the progression rule read it.
+  - `tracking.set_logs` gains `superset_group SMALLINT`.
+  - `reminder_log.kind` gains `WEEKLY_CHECKIN`.
+- **API:**
+  - `weeklyCheckin` (this week's result) and `answerWeeklyCheckin(weekNo, apply, eating)`.
+  - `bodyChecks`, `saveBodyCheck` and `deleteBodyCheck`.
+  - `LogWorkoutSessionInput.quickEdits`, and `supersetGroup` on sets.
+  - The day-40 check-in reads the cycle's weekly changes.
+- **Web:**
+  - The Today card and sheet for the weekly check-in.
+  - `app/QuickEdits.tsx`:
+    - superset grouping in `SessionPage`;
+    - today-only edits kept in the active workout store (`lib/activeWorkout.ts`), like today-only swaps, so they survive leaving the workout.
+  - `app/BodyCheck.tsx`, the Progress Body card, history and compare, and media paths per pose.
+- **Tests:**
+  - **Weekly check-in:** every row of the rule table, two weeks before tightening, eat to the target first, Hard holds, the floors and caps, and breaks.
+  - **Save time:** the trimming order, the estimates, and that main lifts and core never lose sets.
+  - **Equipment unavailable:** exclusions never offer the missing equipment, and Skip today applies when nothing fits.
+  - **Navy formula:** checked against published worked examples.
+  - **Photos:** old single photos move into the Front tile.
+  - **Browser run:** one at phone width covering all three features.
+
+### Build order
+
+Each step is a separate commit:
+1. Weekly check-in: engine, database and API.
+2. Weekly check-in: Today card, push and week-6 changes.
+3. Quick edits engine: estimate, Save time and Equipment unavailable. The plan generator then pairs accessories into supersets for 30 and 45-minute sessions, with the same rule.
+4. Quick edits in the app: the sheet, supersets, Add and Remove.
+5. Body checks.
+
+### Check-in and body decisions
+
+Decided by the App Owner in December 2026, all as proposed:
+
+1. **Data for a weekly change:** 3 weigh-ins and 3 logged eating days in the week.
+2. **Size:** 100 kcal per weekly change, at most ±300 kcal per cycle.
+3. **Before cutting calories:** the same result at two check-ins in a row. Easing off when losing too fast needs one.
+4. **Applying a change:** always ask first, with **Apply** and **Keep**.
+5. **Access:** free until payments exist, then part of Premium adaptive plans.
+6. **Supersets in the plan:** the generator uses the same pairing as Save time for 30 and 45-minute sessions, so the reveal's promise holds.
+7. **Save time lengths:** 20, 30 and 45 minutes.
+8. **Old photos:** each moves into the Front tile of its slot.
+9. **Body fat and targets:** body checks don't change calorie targets for now.
+10. **Coaches:** see measurements only under the client's existing data-sharing consent covering progress.
+
 ## App polish: workouts, weigh-ins, cardio and Fuel (spec)
 
 **Status: approved November 2026.** Built on `feature/app-polish`, branched from `feature/exercise-swaps` because both change the workout screen. The choices are listed under [Polish decisions](#polish-decisions).
@@ -1385,3 +1581,105 @@ Tips alone won't carry this, which is why coaching pricing is worth specifying o
 2. **Tips,** after the free coaching pilot in Clubs phase 3. Coaching subscriptions follow once their pricing is specced.
 3. **Club Pro,** once a pilot gym shows what it would pay for.
 4. **The rest,** based on what paying users ask for.
+
+## Future builds (to consider)
+
+**Status: ideas, not approved.** Each needs its own spec before building. They came from the same December 2026 comparison as [Weekly check-ins, quick edits and body checks](#weekly-check-ins-quick-edits-and-body-checks-spec), and are listed cheapest first.
+
+### Situational help: "Get help with…"
+
+**What:**
+- 6 to 10 short cards for the moments people fall off: eating out, short on time, cravings, stuck on a lift, travelling, missed a week, sore, slept badly.
+- Each card has 3 to 5 tips and one or two buttons that act in the app:
+
+  | Card | Button |
+  |---|---|
+  | Short on time | Quick edits, Save time |
+  | Stuck on a lift | That exercise's history, and an offer to go 10% lighter for a week |
+  | Eating out | Log a restaurant meal |
+  | Missed a week | The Resume flow |
+
+- **Later:** a short **Prep** path of 5 or 6 lessons for new members covering how the plan works, weigh-ins, logging, progression and check-ins.
+
+**Why:** it's the cheapest of these bets. It's mostly writing, and every button leads to a feature that already exists.
+
+**Where:** not a new tab. A "Need a hand?" row on Today, and an entry in the profile menu.
+
+**Costs and risks:**
+- Content written or checked by someone qualified.
+- Kept in the repo as Markdown, so it's reviewed like code.
+- Translation later.
+
+**Measure:** how often each card is opened, and whether its action happens within a day.
+
+### AI coach
+
+**What:**
+- A chat that answers from the member's own plan and logs, such as "Why did my target drop?" or "My knee hurts, what should I swap?"
+- It can propose changes only through actions the app already has: swap an exercise, move a session, Save time, log food from a description.
+- Every change appears as a card to confirm.
+- An activity list shows what it changed, with undo.
+
+**Rules:**
+- It never touches calorie floors, the health gate or injury handling. A new injury goes through the existing injury update.
+- Medical questions point to a professional.
+- Data goes to the model only with the member's consent.
+- It's a neutral TrackFit coach, never a persona of a real person.
+
+**Technical sketch:**
+- The Claude API with tool use, where each tool is an existing GraphQL mutation behind the same server checks.
+- A Sonnet-class model, with the plan context cached between messages.
+- A daily message limit per member.
+- Conversations kept for 30 days.
+
+**Costs and risks:**
+- Model usage per message needs estimating before it's priced. It belongs in Premium.
+- Wrong advice is the main risk. It's reduced by making changes only through tools, never free text, and by testing against a fixed set of tricky questions before launch.
+
+**Needs first:** payments, and that set of test questions.
+
+### Step counts and health sync
+
+**What:**
+- Daily steps on Progress and in the day score, with a step target.
+- Weight from smart scales.
+
+**The catch:** Apple Health and Android's Health Connect can't be read from a web app. TrackFit would need a native shell, such as Capacitor around the existing web app, published to the App Store and Play Store.
+
+**Stepping stones:**
+- Manual daily step entry now.
+- Fitbit and Garmin have web APIs (OAuth) that work without a native app.
+- Don't build on the Google Fit REST API, which Google has deprecated.
+
+**Costs:**
+- Store developer accounts and app review.
+- Native plugins to maintain.
+
+**Also unlocked:** reliable iOS push notifications without adding the app to the home screen, and a better camera for body checks.
+
+### Gym buddy
+
+**What:**
+- Invite one person by link.
+- Each of you sees the other's done and missed sessions this week, and can cheer or nudge.
+- Optionally, train on the same days.
+
+**How:** a two-person private club under the hood, with no feed, just a shared week strip. It reuses Clubs' invites, roles and privacy rules.
+
+**Why:** accountability to one person is a cheap way to keep people training.
+
+**Proposed:** each buddy keeps their own plan. "Train together" lines up days, not exercises.
+
+### Smaller follow-ups
+
+Not big enough for their own spec section; each can go into a polish round:
+- **Exercise page:** a History tab next to How, with records (heaviest set, best volume), every past session, and Edit for logging mistakes.
+- **Swap picker:** "Recommended" and "Other" groups, browse by muscle, plus Cardio, Mobility and Rehab.
+- **Missed sessions:** from the week view, move one to today or skip it.
+- **Food:**
+  - "Copy yesterday's meal";
+  - a per-meal suggestion from what the member usually eats;
+  - barcode scanning (already listed as Premium convenience);
+  - photo logging (with the AI coach).
+- **A weekly streak:** weeks with every planned session done. Not a daily streak, which punishes the breaks TrackFit is careful to handle.
+- **Settings:** week start day, and separate units for body weight, measurements and distance.
