@@ -239,12 +239,13 @@ test("push reminders: subscribe, send once per day, drop dead devices", async ()
   // Optional reminders: on by default, each switchable. Day 7 at 07:35 Accra is a weigh-in morning (every plan day 1-39 is).
   const PREFS = `{ reminderPrefs { weighIn progressPhotos missedSession } }`;
   assert.deepEqual((await ok(PREFS, {}, jay)).reminderPrefs, { weighIn: true, progressPhotos: true, missedSession: true });
-  const day7 = addDaysIso(plan.startDate, 7);
+  // Day 8: not a weekly check-in day (days 7, 14, 21, 28 and 35 also carry the check-in push).
+  const day8 = addDaysIso(plan.startDate, 8);
   await ok(`mutation($i:ReminderPrefsInput!){ setReminderPrefs(input:$i){ weighIn } }`, { i: { weighIn: false, progressPhotos: true, missedSession: true } }, jay);
-  assert.deepEqual(await runReminderJob(new Date(`${day7}T07:35:00Z`)), { sent: 0 }, "weigh-in reminder turned off");
+  assert.deepEqual(await runReminderJob(new Date(`${day8}T07:35:00Z`)), { sent: 0 }, "weigh-in reminder turned off");
   await ok(`mutation($i:ReminderPrefsInput!){ setReminderPrefs(input:$i){ weighIn } }`, { i: { weighIn: true, progressPhotos: true, missedSession: true } }, jay);
   pushed.length = 0;
-  assert.deepEqual(await runReminderJob(new Date(`${day7}T07:40:00Z`)), { sent: 1 });
+  assert.deepEqual(await runReminderJob(new Date(`${day8}T07:40:00Z`)), { sent: 1 });
   assert.equal(pushed[0].msg.title, "Morning weigh-in");
 
   // Photo slots: the Week 3 line drops once this cycle's Week 3 photo is saved.
@@ -255,12 +256,12 @@ test("push reminders: subscribe, send once per day, drop dead devices", async ()
   await ok(SYNC, { p: photoAt(addDaysIso(plan.startDate, -1)) }, jay);
   pushed.length = 0;
   await runReminderJob(new Date(`${day14}T07:35:00Z`));
-  assert.equal(pushed[0].msg.title, "Weigh-in day, and your Week 3 photo", "a photo from before this cycle doesn't count");
+  assert.equal(pushed[0].msg.title, "Weigh-in, Week 3 photo and week 2 check-in", "a photo from before this cycle doesn't count");
   await pool.query(`DELETE FROM notifications.reminder_log WHERE user_id = $1 AND local_date = $2`, [jay, day14]);
   await ok(SYNC, { p: photoAt(addDaysIso(plan.startDate, 12)) }, jay);
   pushed.length = 0;
   await runReminderJob(new Date(`${day14}T07:40:00Z`));
-  assert.equal(pushed[0].msg.title, "Morning weigh-in");
+  assert.equal(pushed[0].msg.title, "Weigh-in, then your week 2 check-in", "no photo line once Week 3's photo is saved");
   await ok(SYNC, { p: [] }, jay);
   assert.equal((await pool.query(`SELECT 1 FROM tracking.progress_photos WHERE user_id = $1`, [jay])).rowCount, 0, "a deleted photo is removed");
 
@@ -436,6 +437,28 @@ test("weekly check-in: offer from a week's data, apply once, and the target move
   assert.equal(again.errors?.[0].extensions.code, "BAD_USER_INPUT", "answered once only");
   const shut = await gql(ANSWER, { t: addDaysIso(today, 3), w: 2, a: true }, ama);
   assert.equal(shut.errors?.[0].extensions.code, "BAD_USER_INPUT", "closed after 3 days");
+});
+
+test("weekly check-in: a cut answered with Hard eating is kept, not applied", async () => {
+  const esi = await newUser("Esi");
+  // Steady pace leaves room above the 75%-of-TDEE floor, so a cut can be offered.
+  await ok(ONBOARD, { i: { displayName: "Esi", screening: screeningClear, training: { ...training, pace: "STEADY", injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, esi);
+  const start = addDaysIso(today, -21);
+  await pool.query(`UPDATE tracking.generated_programs SET start_date = $2, end_date = $3 WHERE user_id = $1 AND status = 'ACTIVE'`, [esi, start, addDaysIso(start, 41)]);
+  // Week 1 at 80.1, weeks 2 and 3 at 80: slow two weeks running.
+  for (const [k, kg] of [[0, 80.1], [2, 80.1], [4, 80.1], [7, 80], [9, 80], [11, 80], [14, 80], [16, 80], [18, 80]] as const) {
+    await pool.query(`INSERT INTO tracking.weight_entries (user_id, recorded_at, weight_kg) VALUES ($1, $2, $3)`, [esi, `${addDaysIso(start, k)}T07:00:00Z`, kg]);
+  }
+  for (const k of [14, 15, 16]) {
+    for (const slot of ["BREAKFAST", "LUNCH"]) {
+      await pool.query(`INSERT INTO nutrition.food_logs (user_id, entry_date, slot, name, portion_label, quantity, kcal) VALUES ($1, $2, $3, 'Oats', '1 bowl', 1, 500)`, [esi, addDaysIso(start, k), slot]);
+    }
+  }
+  const w = (await ok(`query($t:String!){ weeklyCheckin(today:$t){ week status deltaKcal currentKcal } }`, { t: today }, esi)).weeklyCheckin;
+  assert.deepEqual([w.week, w.status, w.deltaKcal], [3, "OFFER", -100]);
+  const r = (await ok(`mutation($t:String!){ answerWeeklyCheckin(today:$t, week:3, apply:true, eating:HARD){ answered{ applied eating kcalAfter } } }`, { t: today }, esi)).answerWeeklyCheckin;
+  assert.deepEqual(r.answered, { applied: false, eating: "HARD", kcalAfter: w.currentKcal });
+  assert.equal((await ok(`{ myPlan { targets { kcal } } }`, {}, esi)).myPlan.targets.kcal, w.currentKcal);
 });
 
 test("week-6 check-in: results, preview, then cycle 2 built from them", async () => {

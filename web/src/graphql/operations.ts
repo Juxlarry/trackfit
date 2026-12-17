@@ -855,3 +855,21 @@ export const SWAP_PLAN_EXERCISE = gql`
 export const RESET_PLAN_EXERCISE = gql`
   mutation ResetPlanExercise($templateId: ID!, $exerciseId: ID!) { resetPlanExercise(templateId: $templateId, exerciseId: $exerciseId) { programId } }
 `;
+
+const WEEKLY_FIELDS = `
+  cycleNumber week opensOn closesOn status weighIns eatingDays missingWeighIns missingEatingDays
+  avgKg changeKg plannedKg intakeKcal deltaKcal currentKcal newKcal headline reason
+  answered { week applied deltaKcal kcalBefore kcalAfter }
+`;
+
+export const WEEKLY_CHECKIN = gql`
+  query WeeklyCheckin($today: String!) {
+    weeklyCheckin(today: $today) { ${WEEKLY_FIELDS} }
+  }
+`;
+
+export const ANSWER_WEEKLY_CHECKIN = gql`
+  mutation AnswerWeeklyCheckin($today: String!, $week: Int!, $apply: Boolean!, $eating: EatingAdherence) {
+    answerWeeklyCheckin(today: $today, week: $week, apply: $apply, eating: $eating) { ${WEEKLY_FIELDS} }
+  }
+`;

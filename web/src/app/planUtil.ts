@@ -56,6 +56,8 @@ export interface LocalFlags {
   audit?: { pick: string; size: string };
   /** "Not now" was chosen on the welcome back card for the break that began after this date. */
   backDismissed?: string;
+  /** Weekly check-ins (by week) closed with "Got it" on Today. */
+  weeklySeen?: number[];
 }
 const flagsKey = (programId: string) => `trackfit.flags.${programId}`;
 export const readFlags = (programId: string) => readJson<LocalFlags>(flagsKey(programId), {});

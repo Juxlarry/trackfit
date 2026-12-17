@@ -80,25 +80,29 @@ test("weigh-in: every morning at the chosen time, days 1 to 39, unless weighed i
   const six = { ...plan, prefs: { ...DEFAULT_PREFS, weighInTime: "06:15" } };
   assert.deepEqual(kinds(six, "2026-11-10", "06:15"), ["WEIGH_IN"], "at the chosen time");
   assert.deepEqual(kinds(six, "2026-11-10", "07:50"), [], "not at the old time");
-  assert.equal(dueReminders(six, at("2026-11-16", "06:20"))[0].msg.title, "Weigh-in day, and your Week 3 photo", "photo slot follows the weigh-in time");
+  assert.equal(dueReminders(six, at("2026-11-16", "06:20"))[0].msg.title, "Weigh-in, Week 3 photo and week 2 check-in", "photo slot follows the weigh-in time");
 });
 
 test("photo slots: one morning notification with the weigh-in, or alone when the weigh-in isn't needed", () => {
   const both = dueReminders(plan, at("2026-11-16", "07:30"), none);
   assert.deepEqual(both.map((r) => r.kind), ["WEIGH_IN"], "day 14: a single notification");
-  assert.equal(both[0].msg.title, "Weigh-in day, and your Week 3 photo");
+  assert.equal(both[0].msg.title, "Weigh-in, Week 3 photo and week 2 check-in", "day 14 is also week 2's check-in");
   assert.equal(both[0].msg.url, "/progress");
   const alone = dueReminders(plan, at("2026-12-07", "07:30"), { ...none, weighedToday: true });
-  assert.deepEqual(alone.map((r) => [r.kind, r.msg.title]), [["PROGRESS_PHOTO", "Your Week 6 photo slot is open"]], "day 35");
-  assert.deepEqual(kinds({ ...plan, prefs: { ...DEFAULT_PREFS, weighIn: false } }, "2026-11-16", "07:30"), ["PROGRESS_PHOTO"]);
-  assert.equal(dueReminders({ ...plan, prefs: { ...DEFAULT_PREFS, progressPhotos: false } }, at("2026-11-16", "07:30"), none)[0].msg.title, "Morning weigh-in");
+  assert.deepEqual(alone.map((r) => [r.kind, r.msg.title]), [["WEEKLY_CHECKIN", "Your week 5 check-in is ready"]], "day 35: the check-in carries the photo line");
+  assert.match(alone[0].msg.body, /Week 6 photo/);
+  assert.deepEqual(kinds({ ...plan, prefs: { ...DEFAULT_PREFS, weighIn: false } }, "2026-11-16", "07:30"), ["WEEKLY_CHECKIN"]);
+  assert.equal(dueReminders({ ...plan, prefs: { ...DEFAULT_PREFS, progressPhotos: false } }, at("2026-11-16", "07:30"), none)[0].msg.title, "Weigh-in, then your week 2 check-in");
 });
 
 test("photo slots: skipped once this cycle's photo for that slot is saved", () => {
   const taken = { ...none, photosThisCycle: ["Week 3"] };
-  assert.equal(dueReminders(plan, at("2026-11-16", "07:30"), taken)[0].msg.title, "Morning weigh-in", "weigh-in without the photo line");
-  assert.deepEqual(kinds(plan, "2026-11-16", "07:30", { ...taken, weighedToday: true }), [], "nothing left to remind");
-  assert.deepEqual(kinds(plan, "2026-12-07", "07:30", { ...taken, weighedToday: true }), ["PROGRESS_PHOTO"], "Week 6 still open");
+  assert.equal(dueReminders(plan, at("2026-11-16", "07:30"), taken)[0].msg.title, "Weigh-in, then your week 2 check-in", "weigh-in without the photo line");
+  const checkOnly = dueReminders(plan, at("2026-11-16", "07:30"), { ...taken, weighedToday: true });
+  assert.deepEqual(checkOnly.map((r) => r.kind), ["WEEKLY_CHECKIN"], "only the week 2 check-in is left");
+  assert.doesNotMatch(checkOnly[0].msg.body, /photo/);
+  assert.deepEqual(kinds(plan, "2026-12-07", "07:30", { ...taken, weighedToday: true }), ["WEEKLY_CHECKIN"], "Week 6 still open, inside day 35's check-in push");
+  assert.match(dueReminders(plan, at("2026-12-07", "07:30"), { ...taken, weighedToday: true })[0].msg.body, /Week 6 photo/);
 });
 
 test("missed session: 08:00 the morning after a planned session with nothing logged", () => {
@@ -120,4 +124,18 @@ test("check-in: 07:30 on days 40, 41 and 42, not switchable", () => {
   assert.equal(last[0].msg.title, "Your cycle is done. Check in to start the next one", "day 42, the day after the cycle ends");
   assert.equal(last[0].msg.url, "/checkin");
   assert.deepEqual(kinds(off, "2026-12-15", "07:30"), [], "day 43: stops");
+});
+
+test("weekly check-in: joins the weigh-in push on days 7, 14, 21, 28 and 35, or goes alone", () => {
+  // 2026-11-02 start: day 7 is 2026-11-09.
+  const d7 = dueReminders(plan, at("2026-11-09", "07:30"), none);
+  assert.deepEqual(d7.map((r) => [r.kind, r.msg.title, r.msg.url]), [["WEIGH_IN", "Weigh-in, then your week 1 check-in", "/today?weigh=1"]]);
+  const weighed = dueReminders(plan, at("2026-11-30", "07:30"), { ...none, weighedToday: true });
+  assert.deepEqual(weighed.map((r) => [r.kind, r.msg.title, r.msg.url]), [["WEEKLY_CHECKIN", "Your week 4 check-in is ready", "/today"]], "day 28");
+  assert.deepEqual(kinds({ ...plan, prefs: { ...DEFAULT_PREFS, weighIn: false } }, "2026-11-09", "07:30"), ["WEEKLY_CHECKIN"], "always on, at 07:30");
+  assert.deepEqual(kinds(plan, "2026-11-10", "07:30", { ...none, weighedToday: true }), [], "only on the day it opens");
+  // A break moves the days with endDate.
+  const moved = { ...plan, endDate: "2026-12-23" };
+  assert.deepEqual(kinds(moved, "2026-11-19", "07:30", { ...none, weighedToday: true }), ["WEEKLY_CHECKIN"]);
+  assert.deepEqual(kinds(moved, "2026-11-09", "07:30", { ...none, weighedToday: true }), [], "the old day 7");
 });

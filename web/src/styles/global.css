@@ -1228,3 +1228,16 @@ p.offer.goal svg{width:14px;height:14px}
   .b3-main{grid-template-columns:1fr}
   .b3-stage{height:62vh}
 }
+
+/* Weekly check-in card on Today (README "Weekly check-ins, quick edits and body checks"). */
+.weekly .k{font-size:12.5px;color:var(--ink-3);font-weight:600;margin:0 0 4px}
+.weekly h3{margin:0 0 12px}
+.wk-facts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.wk-facts span{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:var(--r-pill);border:1px solid var(--line);font-size:12.5px;color:var(--ink-3)}
+.wk-facts span svg{width:14px;height:14px}
+.wk-facts span.on{background:var(--sage);border-color:transparent;color:var(--ink)}
+.wk-eat{margin:14px 0 4px}
+.wk-eat .help{margin:0 0 8px}
+.weekly .row.wk-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.wk-close{margin:12px 0 0;font-size:12px;color:var(--ink-3)}
+.weekly a.ghost{color:inherit;text-decoration:none}

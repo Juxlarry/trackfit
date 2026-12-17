@@ -398,7 +398,7 @@ Each step is a separate commit:
 4. Quick edits in the app: the sheet, supersets, Add and Remove.
 5. Body checks.
 
-### Weekly check-in as built (steps 1 of 5)
+### Weekly check-in as built (steps 1 and 2 of 5)
 
 - **Engine:** `engine/weekly.ts` (`weeklyCheck`, `openWeeklyCheckin`, `weeklySignal`). Week n opens on plan day 7n (day 0 is the start date), counted back from `endDate` like the week-6 check-in, so a break moves it.
 - **Counting:**
@@ -410,8 +410,19 @@ Each step is a separate commit:
 - **Week 6:** `planNextCycle` skips its pace correction when any weekly change was applied, and says so in the calorie line.
 - **API:** `weeklyCheckin(today)` and `answerWeeklyCheckin(today, week, apply, eating)`.
 - **Found while building:** at a Moderate or Ambitious loss pace, most members' targets already sit at the 75%-of-TDEE floor, so a weekly cut has no room and the check-in holds with "already at the lowest we plan for". Easing off still works. At a Steady pace there's room. This is how the existing targets work, not new behaviour.
-- **Not yet:** the Today card, the push and the "How did eating go?" question in the app (step 2).
-- **Checked:** 16 engine tests (every row of the rule table, two weeks before a cut, eat to the target first, Hard, the caps, the floor, breaks), a week-6 test, and an integration test (not enough data, offer, apply, the new target on the plan, answering twice, and after it closes). 118 unit and 50 integration tests pass.
+- **Today card** (`app/WeeklyCheckin.tsx`), at the top of Today while a check-in is open:
+  - **Offer:** **Apply** and **Keep**.
+  - **Hold or not enough data:** what's missing, **Log today's weigh-in**, **Open Fuel** and **Got it**.
+  - **After an answer:** the result, with **Got it**.
+  - "Got it" is remembered per week on the phone (`weeklySeen` in the local plan flags).
+- **"How did eating go?"** only appears on a cut offer, because it can only stop a cut. "It was hard" turns **Apply** into keeping the target, saved with the answer.
+- **Push:** on the day a check-in opens, the morning weigh-in push becomes "Weigh-in, then your week N check-in" (with the photo line on days 14 and 35). If the weigh-in push isn't going out (turned off, or already weighed in), a `WEEKLY_CHECKIN` push goes at the same time. It's always on, like the week-6 check-in push. Pushes and tests that used days 7 and 14 now expect the check-in line.
+- **Checked:**
+  - 16 engine tests: every row of the rule table, two weeks before a cut, eat to the target first, Hard, the caps, the floor and breaks.
+  - A week-6 test, and a reminder test for days 7 to 35 and breaks.
+  - Two integration tests: an offer applied with the target moved, answering twice, after it closes, and a cut kept because eating was hard.
+  - 119 unit and 51 integration tests pass.
+  - A headless Chromium run at 390 px wide, dark mode, against the local API: the offer card, the not-enough card, Apply, then Fuel at the new target, with no button text overflowing.
 
 ### Check-in and body decisions
 

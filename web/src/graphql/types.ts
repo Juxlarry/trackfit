@@ -458,3 +458,26 @@ export interface ClubChallengePageDto {
   participants: { person: ClubPersonDto; done: number; total: number; completed: boolean; entries: ClubChallengeEntryDto[] }[];
   comments: { id: string; body: string; createdAt: string; canDelete: boolean; author: ClubPersonDto }[];
 }
+
+/** The weekly nutrition check-in (README "Weekly check-ins, quick edits and body checks"). */
+export interface WeeklyCheckinDto {
+  cycleNumber: number;
+  week: number;
+  opensOn: string;
+  closesOn: string;
+  status: "NOT_ENOUGH" | "HOLD" | "OFFER";
+  weighIns: number;
+  eatingDays: number;
+  missingWeighIns: number;
+  missingEatingDays: number;
+  avgKg: number | null;
+  changeKg: number | null;
+  plannedKg: number;
+  intakeKcal: number | null;
+  deltaKcal: number;
+  currentKcal: number;
+  newKcal: number;
+  headline: string;
+  reason: string;
+  answered: { week: number; applied: boolean; deltaKcal: number; kcalBefore: number; kcalAfter: number } | null;
+}
