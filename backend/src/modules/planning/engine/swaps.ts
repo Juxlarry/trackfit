@@ -166,3 +166,20 @@ export function exerciseSwapOptions(name: string, ctx: SwapContext, limit = 6): 
     .slice(0, limit)
     .map((x) => x.option);
 }
+
+/**
+ * Library exercises a member can add to today's workout (Quick edits, "Add
+ * exercise"): equipment they have, nothing their injuries or lift comfort rule
+ * out, nothing already in the session. In library order, with each family.
+ */
+export function addableExercises(ctx: Omit<SwapContext, "only">): { name: string; equipment: string; family: Family }[] {
+  const have = ALLOWED[ctx.equipment];
+  const banned = new Set(ctx.injuries.flatMap((i) => Object.keys(SWAPS[i] ?? {})).map((n) => n.toLowerCase()));
+  if (ctx.liftComfort === "AVOID") AVOIDED_LIFTS.forEach((n) => banned.add(n));
+  const inSession = new Set(ctx.sessionExercises.map((n) => n.toLowerCase()));
+  const inPlan = new Set(ctx.planExercises.map((n) => n.toLowerCase()));
+  return SWAP_LIBRARY
+    .filter((n) => !banned.has(n.toLowerCase()) && !inSession.has(n.toLowerCase()))
+    .filter((n) => { const eq = swapEquipment(n); return have.includes(eq) || (ctx.equipment === "SMALL_GYM" && eq === "Machine" && inPlan.has(n.toLowerCase())); })
+    .map((n) => ({ name: n, equipment: swapEquipment(n), family: familyOf(n)! }));
+}

@@ -95,6 +95,14 @@ test("save time: supersets, rest, sets, drops, then warm-up, stopping once it fi
   assert.match(hard.summary, new RegExp(`^${hard.before} → ${hard.after} min: `));
 });
 
+test("save time: an exercise dropped isn't also reported as trimmed", () => {
+  const s: QuickSession = { warmup, exercises: [ex("Bench press", 4, "6-10"), ex("Lat pulldown", 4, "6-10"), ex("Cable lateral raise", 4), ex("Cable crunch", 4)] };
+  const r = saveTime(s, 20);
+  const dropped = r.changes.flatMap((c) => (c.kind === "DROP" ? [c.name] : []));
+  assert.ok(dropped.length > 0);
+  assert.ok(!r.changes.some((c) => c.kind === "SETS" && dropped.includes(c.name)), r.summary);
+});
+
 test("save time: never below 2 sets, never touches locked exercises", () => {
   const s: QuickSession = { warmup: [], exercises: [ex("Bench press", 4, "6-10"), ex("DB curl", 2), ex("Rope pushdown", 3)] };
   const r = saveTime(s, 5, new Set(["Rope pushdown"]));

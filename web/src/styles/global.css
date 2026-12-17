@@ -1241,3 +1241,41 @@ p.offer.goal svg{width:14px;height:14px}
 .weekly .row.wk-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
 .wk-close{margin:12px 0 0;font-size:12px;color:var(--ink-3)}
 .weekly a.ghost{color:inherit;text-decoration:none}
+
+/* Quick edits (README "Weekly check-ins, quick edits and body checks", section 2). */
+.qe-btn svg{width:18px;height:18px}
+.qe-tabs{display:flex;width:100%;margin:6px 0 14px}
+.qe-tabs button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 8px;min-width:0}
+.qe-tabs button svg{width:15px;height:15px;flex:none}
+.qe-body{display:flex;flex-direction:column;gap:12px}
+.qe-body .help{margin:0}
+.qe-body .chip small{font-weight:400;opacity:.75;margin-left:2px}
+.qe-preview{border:1px solid var(--line);border-radius:16px;padding:14px;background:var(--sunk)}
+.qe-preview p{margin:0 0 10px;font-size:14px;line-height:1.45}
+.qe-preview .cta{width:100%;margin-top:4px}
+.qe-undo{align-self:flex-start}
+.qe-list{display:flex;flex-direction:column;gap:8px}
+.qe-row{display:grid;gap:6px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.qe-row .from{font-size:12.5px;color:var(--ink-3);text-decoration:line-through}
+.qe-row select{width:100%;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:600}
+.qe-search{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:var(--r-pill);border:1.5px solid var(--line);margin:8px 0 12px}
+.qe-search svg{width:16px;height:16px;color:var(--ink-3);flex:none}
+.qe-search input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:var(--ink);outline:none}
+.qe-groups{margin-bottom:12px}
+.qe-add{max-height:46vh;overflow:auto}
+.qe-add .opt .t small{display:block;font-weight:400;font-size:12.5px;color:var(--ink-3);margin-top:2px}
+.qe-remove{margin-top:12px}
+.ex-more{width:32px;height:32px}
+.ex-more svg{width:16px;height:16px}
+/* A superset: the pair sits together with a rail on the left. */
+.ss-label{display:flex;align-items:center;gap:6px;margin:6px 0 -4px 4px;font-size:12.5px;font-weight:600;color:var(--ink-3)}
+.ss-label svg{width:14px;height:14px}
+.excard.ss{border-left:3px solid var(--lime)}
+.excard.ss-a{border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.excard.ss-b{border-top-left-radius:6px;border-top-right-radius:6px;margin-top:-8px}
+.ex.ss{border-left:3px solid var(--lime);padding-left:10px}
+.ex.ss-a{border-bottom:0}
+.tag.ss-tag{background:var(--lime);color:var(--lime-ink)}
+@media (max-width:560px){ .excard-h .ex-acts .ex-more{width:28px;height:28px} }
+.opts.chips.qe-groups{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.qe-groups .chip{flex:none}

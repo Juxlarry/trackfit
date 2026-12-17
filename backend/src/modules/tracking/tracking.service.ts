@@ -1,6 +1,6 @@
 import { eventBus } from "../../shared/events/bus.js";
 import { assertIsoDate, badInput } from "../../shared/errors.js";
-import { ACTIVITY_TYPES, estimateActivityKcal, familyOf, type Effort } from "../planning/engine/index.js";
+import { ACTIVITY_TYPES, EQUIPMENT_TAGS, estimateActivityKcal, familyOf, type Effort } from "../planning/engine/index.js";
 import { getIntake } from "../planning/planning.repository.js";
 import {
   findExercisesByIds,
@@ -22,6 +22,7 @@ import {
   listWorkoutHistory,
   logWorkoutSessionWithMilestones,
   type LogWorkoutSessionInput,
+  type QuickEditsLog,
 } from "./tracking.repository.js";
 
 export async function logWeight(params: {
@@ -39,6 +40,22 @@ export async function logWeight(params: {
     recordedAt: entry.recordedAt.toISOString(),
   });
   return entry;
+}
+
+const QUICK_LISTS = ["trimmedExerciseIds", "droppedExerciseIds", "removedExerciseIds", "addedExerciseIds"] as const;
+
+/** GraphQL leaves optional fields undefined: store explicit lists, and only sensible values. */
+function checkQuickEdits(q: QuickEditsLog): QuickEditsLog {
+  if (q.minutes != null && (!Number.isInteger(q.minutes) || q.minutes < 10 || q.minutes > 180)) throw badInput("Quick edits: minutes must be 10 to 180.");
+  const missing = q.missingEquipment ?? [];
+  if (missing.some((m) => !(EQUIPMENT_TAGS as string[]).includes(m))) throw badInput(`Quick edits: equipment is one of ${EQUIPMENT_TAGS.join(", ")}.`);
+  const out: QuickEditsLog = { minutes: q.minutes ?? null, missingEquipment: [...new Set(missing)] };
+  for (const k of QUICK_LISTS) {
+    const ids = [...new Set(q[k] ?? [])];
+    if (ids.length > 30) throw badInput("Quick edits: too many exercises.");
+    out[k] = ids;
+  }
+  return out;
 }
 
 export async function logWorkoutSession(input: LogWorkoutSessionInput) {
@@ -64,6 +81,10 @@ export async function logWorkoutSession(input: LogWorkoutSessionInput) {
     if (rated.some((id) => !logged.has(id))) throw badInput("Only exercises with a logged set can be rated.");
     if (new Set(rated).size !== rated.length) throw badInput("Rate each exercise once.");
   }
+  if (input.sets.some((s) => s.supersetGroup != null && (!Number.isInteger(s.supersetGroup) || s.supersetGroup < 1 || s.supersetGroup > 20))) {
+    throw badInput("A superset group is a number from 1 to 20.");
+  }
+  if (input.quickEdits) input.quickEdits = checkQuickEdits(input.quickEdits);
   if (input.startedAt && Number.isNaN(input.startedAt.getTime())) throw badInput("startedAt must be an ISO date-time.");
   if (input.startedAt && input.startedAt.getTime() > Date.now() + 36 * 3600_000) throw badInput("You can't log a workout in the future.");
   const result = await logWorkoutSessionWithMilestones(input);

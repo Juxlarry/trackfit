@@ -9,6 +9,7 @@ import {
   PLACEHOLDER_DIET, quickTraining, progressionOffer, type ProgressionOffer, exerciseSwapOptions, swapFilters, type SwapFilter,
   type DaySwap, type DietInput, type FuelLifestyle, type GeneratedPlan, type HealthScreening, type IntakeSection, type TrainingBasics,
   type TrainingDetails, type TrainingInput, CYCLE_WEEKS, latestPause, resumedEndDate,
+  EQUIPMENT_TAGS, addableExercises, patternOf, swapEquipment, withoutEquipment, type EquipmentTag,
 } from "./engine/index.js";
 import {
   archiveActiveProgram, deactivateProgramTemplates, deletePauses, deleteScheduleSwaps, insertPause, listPauses, getActiveProgram, getIntake, insertGeneratedTemplates,
@@ -507,6 +508,72 @@ export async function exerciseSwapChoices(userId: string, templateId: string, ex
     filters,
     options: options.map((o): SwapChoice => ({ ...o, exerciseId: ids.get(o.name.toLowerCase())!, suggestedLoadKg: suggestLoadKg(o.name, t) })),
   };
+}
+
+export interface EquipmentSwapChoice { exerciseId: string; name: string; to: SwapChoice | null; options: SwapChoice[] }
+
+/**
+ * Quick edits, "Equipment unavailable": for each planned exercise in this
+ * workout that needs missing kit, the best swap without it (engine
+ * withoutEquipment). locked: planned exercise ids with ticked sets.
+ * inSession: other exercises in today's workout (added, or swapped in today),
+ * so picks don't repeat them. Nothing is saved; the app logs one-off swaps.
+ */
+export async function equipmentSwapChoices(
+  userId: string, templateId: string, missing: string[], locked: string[] = [], inSession: string[] = [],
+): Promise<EquipmentSwapChoice[]> {
+  const bad = missing.filter((m) => !(EQUIPMENT_TAGS as string[]).includes(m));
+  if (bad.length || !missing.length) throw badInput(`Pick the missing equipment: ${EQUIPMENT_TAGS.join(", ")}.`);
+  const program = await getActiveProgram(userId);
+  const intake = await getIntake(userId);
+  if (!program || !intake) throw notFound("No active plan.");
+  const sessions = await listActiveSessions(program.id);
+  const session = sessions.find((s) => s.templateId === templateId);
+  if (!session) throw notFound("That workout isn't in your current plan.");
+  const t = intake.training;
+  const lockedNames = new Set([...session.exercises.filter((e) => locked.includes(e.exerciseId)).map((e) => e.name), ...inSession]);
+  const changes = withoutEquipment(
+    [...session.exercises, ...inSession.map((name) => ({ name }))], missing as EquipmentTag[],
+    {
+      equipment: t.equipment, injuries: t.injuries, liftComfort: t.liftComfort,
+      planExercises: sessions.flatMap((s) => s.exercises.flatMap((e) => [e.name, ...(e.swappedFrom ? [e.swappedFrom.name] : [])])),
+    },
+    lockedNames,
+  );
+  const ids = await exerciseIdsByName(pool, changes.flatMap((c) => c.options));
+  const without = `No ${missing.map((m) => m.toLowerCase()).join(" or ")} needed`;
+  return changes.map((c) => {
+    const planned = session.exercises.find((e) => e.name === c.name)!;
+    const choice = (name: string): SwapChoice => {
+      const same = patternOf(name) === patternOf(c.name);
+      return {
+        exerciseId: ids.get(name.toLowerCase())!, name, equipment: swapEquipment(name), sameMovement: same,
+        reason: `${same ? "Same movement" : "Same muscles"}. ${without}.`, suggestedLoadKg: suggestLoadKg(name, t),
+      };
+    };
+    return { exerciseId: planned.exerciseId, name: c.name, to: c.to ? choice(c.to) : null, options: c.options.map(choice) };
+  });
+}
+
+/** Quick edits, "Add exercise": the library this member can add to this workout. */
+export async function addExerciseChoices(userId: string, templateId: string, inSession: string[] = []) {
+  const program = await getActiveProgram(userId);
+  const intake = await getIntake(userId);
+  if (!program || !intake) throw notFound("No active plan.");
+  const sessions = await listActiveSessions(program.id);
+  const session = sessions.find((s) => s.templateId === templateId);
+  if (!session) throw notFound("That workout isn't in your current plan.");
+  const t = intake.training;
+  const list = addableExercises({
+    equipment: t.equipment, injuries: t.injuries, liftComfort: t.liftComfort,
+    sessionExercises: [...session.exercises.map((e) => e.name), ...inSession],
+    planExercises: sessions.flatMap((s) => s.exercises.map((e) => e.name)),
+  });
+  const ids = await exerciseIdsByName(pool, list.map((x) => x.name));
+  return list.filter((x) => ids.has(x.name.toLowerCase())).map((x) => ({
+    exerciseId: ids.get(x.name.toLowerCase())!, name: x.name, equipment: x.equipment, family: x.family,
+    pattern: patternOf(x.name), suggestedLoadKg: suggestLoadKg(x.name, t),
+  }));
 }
 
 /** For the rest of this cycle. Only an option the app would offer is accepted. */

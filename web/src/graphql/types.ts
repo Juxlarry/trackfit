@@ -16,6 +16,8 @@ export interface PlannedExerciseDto {
   swappedFrom: { exerciseId: string; name: string } | null;
   /** What to offer next time (README "Exercise ease"); always asked first. Missing in previews. */
   offer?: ProgressionOfferDto | null;
+  /** Superset group within the session (1, 2, …); partners share it. Null for straight sets. */
+  superset?: number | null;
 }
 
 export interface ProgressionOfferDto {
@@ -481,3 +483,7 @@ export interface WeeklyCheckinDto {
   reason: string;
   answered: { week: number; applied: boolean; deltaKcal: number; kcalBefore: number; kcalAfter: number } | null;
 }
+
+export interface SwapOptionDto { exerciseId: string; name: string; equipment: string; sameMovement: boolean; reason: string; suggestedLoadKg: number | null }
+export interface EquipmentSwapDto { exerciseId: string; name: string; to: SwapOptionDto | null; options: SwapOptionDto[] }
+export interface AddableExerciseDto { exerciseId: string; name: string; equipment: string; family: string; pattern: string | null; suggestedLoadKg: number | null }

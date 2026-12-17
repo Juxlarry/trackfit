@@ -426,9 +426,21 @@ export interface LogWorkoutSessionInput {
   /** MVP 2: lets "Log it" record a missed planned session on its own day. Defaults to now. */
   startedAt?: Date | null;
   /** replacesExerciseId: a one-off exercise swap, checked by the service. */
-  sets: { exerciseId: string; setNumber: number; reps: number; weightKg: number; rpe?: number | null; replacesExerciseId?: string | null }[];
+  sets: { exerciseId: string; setNumber: number; reps: number; weightKg: number; rpe?: number | null; replacesExerciseId?: string | null; supersetGroup?: number | null }[];
   /** How each exercise felt; checked by the service (one per exercise with a logged set). */
   ratings?: { exerciseId: string; ease: "EASY" | "OKAY" | "HARD" }[] | null;
+  /** Today-only changes from Quick edits (sql/020_quick_edits.sql). */
+  quickEdits?: QuickEditsLog | null;
+}
+
+/** Stored as workout_sessions.quick_edits. */
+export interface QuickEditsLog {
+  minutes?: number | null;
+  trimmedExerciseIds?: string[];
+  droppedExerciseIds?: string[];
+  removedExerciseIds?: string[];
+  addedExerciseIds?: string[];
+  missingEquipment?: string[];
 }
 
 export interface LogWorkoutSessionResult {
@@ -451,8 +463,8 @@ export async function logWorkoutSessionWithMilestones(
     await client.query("BEGIN");
 
     const { rows: sessionRows } = await client.query(
-      `INSERT INTO tracking.workout_sessions (user_id, template_id, duration_minutes, notes, share_to_clubs, started_at)
-       VALUES ($1, $2, $3, $4, $5, COALESCE($6, now()))
+      `INSERT INTO tracking.workout_sessions (user_id, template_id, duration_minutes, notes, share_to_clubs, started_at, quick_edits)
+       VALUES ($1, $2, $3, $4, $5, COALESCE($6, now()), $7)
        RETURNING *`,
       [
         input.userId,
@@ -461,6 +473,7 @@ export async function logWorkoutSessionWithMilestones(
         input.notes ?? null,
         input.shareToClubs ?? false,
         input.startedAt ?? null,
+        JSON.stringify(input.quickEdits ?? {}),
       ],
     );
     const session = mapSession(sessionRows[0]);
@@ -482,10 +495,10 @@ export async function logWorkoutSessionWithMilestones(
       }
 
       const { rows: setRows } = await client.query(
-        `INSERT INTO tracking.set_logs (session_id, exercise_id, set_number, reps, weight_kg, rpe, replaces_exercise_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO tracking.set_logs (session_id, exercise_id, set_number, reps, weight_kg, rpe, replaces_exercise_id, superset_group)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *`,
-        [session.id, set.exerciseId, set.setNumber, set.reps, set.weightKg, set.rpe ?? null, set.replacesExerciseId ?? null],
+        [session.id, set.exerciseId, set.setNumber, set.reps, set.weightKg, set.rpe ?? null, set.replacesExerciseId ?? null, set.supersetGroup ?? null],
       );
       insertedSets.push(mapSetLog(setRows[0]));
     }

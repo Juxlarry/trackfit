@@ -267,6 +267,26 @@ export const planningTypeDefs = /* GraphQL */ `
     reason: String!
     suggestedLoadKg: Float
   }
+  "Quick edits, Equipment unavailable: one planned exercise that needs missing kit."
+  type EquipmentSwapChoice {
+    "The planned exercise (in the workout's template)."
+    exerciseId: ID!
+    name: String!
+    "Best swap without the missing kit; null = skip it today."
+    to: ExerciseSwapOption
+    "Every option without it, best first."
+    options: [ExerciseSwapOption!]!
+  }
+  "Quick edits, Add exercise: a library exercise this member can add today."
+  type AddableExercise {
+    exerciseId: ID!
+    name: String!
+    equipment: String!
+    "What it trains, e.g. chestPress, row, biceps, core (README Exercise swaps)."
+    family: String!
+    pattern: String
+    suggestedLoadKg: Float
+  }
   type ExerciseSwapChoices {
     "The filter chips worth showing for this member's equipment."
     filters: [SwapFilter!]!
@@ -453,6 +473,10 @@ export const planningTypeDefs = /* GraphQL */ `
   extend type Query {
     "Every cycle so far, oldest first (photo history on Progress)."
     myCycles: [CycleSpan!]!
+    "Quick edits: swaps for this workout's exercises that need missing equipment. locked: planned exercise ids with ticked sets; inSession: other exercise names in today's workout."
+    equipmentSwaps(templateId: ID!, missing: [String!]!, locked: [ID!], inSession: [String!]): [EquipmentSwapChoice!]!
+    "Quick edits: library exercises this member can add to this workout."
+    addableExercises(templateId: ID!, inSession: [String!]): [AddableExercise!]!
     "What a planned exercise can be swapped for (README Exercise swaps)."
     exerciseSwapOptions(templateId: ID!, exerciseId: ID!, only: SwapFilter = ANY): ExerciseSwapChoices!
     "The week-6 check-in for the active cycle. today is the caller's local date (YYYY-MM-DD)."

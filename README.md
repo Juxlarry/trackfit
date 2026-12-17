@@ -452,7 +452,48 @@ Each step is a separate commit:
   - swaps come from `exerciseSwapOptions` with every missing tag removed;
   - picks don't repeat within the session, and an exercise with nothing left is marked skip.
 - **Checked:** 11 engine tests (estimates against every planned length, the trim order, main lifts and core kept, 2-set floor, locked exercises, choices, the pairing rules, equipment and the bench) and an integration test (45-minute plans saved with pairs in generated order, 60-minute plans without). 130 unit and 52 integration tests pass.
-- **Not yet:** the Quick edits sheet, supersets in the workout and on Train, Add and Remove (step 4).
+- **The app side** is step 4, below.
+
+### Quick edits in the app as built (step 4 of 5)
+
+- **Workout screen** (`app/SessionPage.tsx`):
+  - a lightning button in the header opens **Quick edits** (`app/QuickEdits.tsx`) with two tabs, **Save time** and **Equipment**;
+  - each exercise's ⋯ menu offers **Superset with…**, **Back to straight sets** and **Remove for today**;
+  - **Add exercise** sits next to Add activity.
+
+  Exercises with a ticked set are never changed.
+- **Today-only edits** (`WorkoutEdits` in `lib/activeWorkout.ts`, applied by `app/quickWorkout.ts`):
+  - each exercise keeps its index (planned first, then added), so rows, swaps and ratings stay keyed as before;
+  - the edits store order, removed exercises, sets, rest, superset groups, the short warm-up, added exercises and missing equipment;
+  - they're saved with the running workout, so they survive leaving it.
+- **Save time chips** show where each choice lands. When main lifts and core alone take longer than the time picked, the chip says "About 49 min" rather than "30 min". **Undo** stays available until a changed exercise has a ticked set.
+- **Equipment:** ticking what's missing and tapping **Find swaps** calls `equipmentSwaps`. Each exercise shows its replacement in a picker, or **Skip it today**. Applying saves them as one-off swaps, logged with `replacesExerciseId`.
+- **Superset with…** lets the member pair any two untouched exercises; the automatic pairing rule only applies to Save time and the plan.
+- **Supersets in the workout:**
+  - partners sit together with a lime rail and a "Superset" label;
+  - ticking a set moves on to the partner's same set with no rest;
+  - rest (the longer of the two) starts once the round is done.
+- **Add exercise** (`addableExercises`): the library the member can do (their equipment, safe for their injuries, not already in the session), with search and a scrolling row of muscle chips. Added with 3 sets of 8-12.
+- **Logging** (`sql/020_quick_edits.sql`):
+  - `workout_sessions.quick_edits` stores the time chosen and the exercises trimmed, dropped, removed and added, plus the missing equipment;
+  - `set_logs.superset_group` marks superset sets;
+  - `exerciseLogHistory` leaves a session out for an exercise Save time trimmed, so it neither counts as steady nor resets the count.
+- **Train and the session preview:**
+  - the plan's supersets show with the rail and a Superset tag;
+  - session length is now the estimate ("about 37 min"), not the onboarding setting.
+- **Found while building:**
+  - **Save time is weak on full-gym upper days.** Bench press, lat pulldown, seated DB press and chest-supported row are all main lifts, and the only accessory can't pair with a cable crunch (two cable stations). So a 59-minute Upper day only reaches about 49 minutes. Pairing main lifts as push/pull supersets would fix most of this, but needs a change to the approved rule.
+  - **Already there, not changed:** the workout screen saves the running workout inside a React state update, which logs a development-only "Cannot update a component while rendering a different component" warning on every tick.
+- **Checked:**
+  - **Tests:** 131 unit tests (one new: a dropped exercise isn't also reported as trimmed) and 53 integration tests. The new integration test covers equipment swaps (locked exercises left, bad equipment refused), the add list, and logging a superset, a trim and an added exercise, with the trimmed session left out of progression.
+  - **Browser:** a headless Chromium run at 390 px wide, dark mode, against the local API:
+    - Save time preview and apply;
+    - Equipment, Find swaps and apply (Bench press → Machine chest press, Seated DB shoulder press → DB shoulder press);
+    - Add exercise by search;
+    - Superset with… from the ⋯ menu;
+    - a superset round (no rest after the first exercise, rest after its partner);
+    - Finish, with `quick_edits` and `superset_group` saved;
+    - plan supersets on a 45-minute dumbbell plan in the preview.
 
 ### Check-in and body decisions
 

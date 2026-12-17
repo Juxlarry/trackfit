@@ -214,9 +214,10 @@ export function saveTime(s: QuickSession, minutes: number, locked: ReadonlySet<s
     cur = { ...cur, shortWarmup: true };
     changes.push({ kind: "WARMUP" });
   }
-  // Pairs broken up by a drop aren't worth reporting as supersets.
+  // Pairs broken up by a drop aren't worth reporting as supersets, nor sets taken off an exercise later dropped.
   const live = new Set(cur.exercises.filter((e) => e.superset).map((e) => e.name));
-  const shown = changes.filter((c) => c.kind !== "SUPERSET" || c.names.every((n) => live.has(n)));
+  const kept = new Set(cur.exercises.map((e) => e.name));
+  const shown = changes.filter((c) => (c.kind !== "SUPERSET" || c.names.every((n) => live.has(n))) && (c.kind !== "SETS" || kept.has(c.name)));
   const after = estimateMinutes(cur);
   return { session: cur, before, after, fits: after <= minutes, changes: shown, summary: saveTimeSummary(before, after, shown) };
 }

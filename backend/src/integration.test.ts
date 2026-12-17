@@ -48,7 +48,8 @@ const { runReminderJob } = await import("./modules/notifications/reminders.js");
 const { WebPushError } = await import("web-push");
 const { LocalStore, getMediaStore } = await import("./shared/media/store.js");
 const { cleanUpStaleUploads } = await import("./modules/clubs/feed.service.js");
-const { addDaysIso, mondayOf, swapIssue, toIsoDate, weekTypes, weekdayOf } = await import("./modules/planning/engine/index.js");
+const { addDaysIso, equipmentTags, mondayOf, swapIssue, toIsoDate, weekTypes, weekdayOf } = await import("./modules/planning/engine/index.js");
+const { exerciseLogHistory } = await import("./modules/planning/planning.repository.js");
 
 const mailer = new ConsoleMailer();
 setMailer(mailer);
@@ -411,6 +412,56 @@ test("plan supersets: 45-minute sessions are saved with their pairs, 60-minute o
     return id;
   })())).myPlan.sessions;
   assert.ok(long.every((s: any) => s.exercises.every((e: any) => e.superset === null)));
+});
+
+test("quick edits: equipment swaps, the add list, and logging supersets and trims", async () => {
+  const yaw = await newUser("Yaw");
+  await ok(ONBOARD, { i: { displayName: "Yaw", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, yaw);
+  const sessions = (await ok(`{ myPlan { sessions { templateId name exercises { exerciseId name sets } } } }`, {}, yaw)).myPlan.sessions;
+  const s = sessions.find((x: any) => x.exercises.some((e: any) => e.name === "Bench press")) ?? sessions[0];
+
+  const EQ = `query($t:ID!,$m:[String!]!,$l:[ID!],$i:[String!]){ equipmentSwaps(templateId:$t, missing:$m, locked:$l, inSession:$i){
+    exerciseId name to{ exerciseId name equipment suggestedLoadKg } options{ name } } }`;
+  const swaps = (await ok(EQ, { t: s.templateId, m: ["Barbell", "Bench"] }, yaw)).equipmentSwaps;
+  const needing = s.exercises.filter((e: any) => equipmentTags(e.name).some((x: string) => x === "Barbell" || x === "Bench"));
+  assert.deepEqual(swaps.map((c: any) => c.name), needing.map((e: any) => e.name));
+  for (const c of swaps) {
+    assert.ok(c.to, `${c.name} has a swap`);
+    assert.ok(!equipmentTags(c.to.name).some((x: string) => x === "Barbell" || x === "Bench"), `${c.name} → ${c.to.name}`);
+    assert.ok(c.to.exerciseId);
+  }
+  const lockedOne = (await ok(EQ, { t: s.templateId, m: ["Barbell", "Bench"], l: [needing[0].exerciseId] }, yaw)).equipmentSwaps;
+  assert.ok(!lockedOne.some((c: any) => c.exerciseId === needing[0].exerciseId), "ticked exercises stay");
+  assert.equal((await gql(EQ, { t: s.templateId, m: ["Rocket"] }, yaw)).errors?.[0].extensions.code, "BAD_USER_INPUT");
+
+  const add = (await ok(`query($t:ID!){ addableExercises(templateId:$t){ exerciseId name family equipment } }`, { t: s.templateId }, yaw)).addableExercises;
+  assert.ok(add.length > 20);
+  assert.ok(!add.some((a: any) => s.exercises.some((e: any) => e.name === a.name)), "nothing already in the session");
+
+  // Log a workout with a superset, a trimmed exercise and an added one.
+  const [a, b] = s.exercises.slice(-2);
+  const extra = add[0];
+  const LOG = `mutation($i:LogWorkoutSessionInput!){ logWorkoutSession(input:$i){ id } }`;
+  const sets = [
+    { exerciseId: a.exerciseId, setNumber: 1, reps: 10, weightKg: 10, supersetGroup: 1 },
+    { exerciseId: b.exerciseId, setNumber: 1, reps: 10, weightKg: 10, supersetGroup: 1 },
+    { exerciseId: extra.exerciseId, setNumber: 1, reps: 12, weightKg: 0 },
+  ];
+  const quickEdits = { minutes: 30, trimmedExerciseIds: [a.exerciseId], addedExerciseIds: [extra.exerciseId], missingEquipment: ["Bench"] };
+  const id = (await ok(LOG, { i: { templateId: s.templateId, sets, quickEdits } }, yaw)).logWorkoutSession.id;
+  const { rows: q } = await pool.query(`SELECT quick_edits FROM tracking.workout_sessions WHERE id = $1`, [id]);
+  assert.deepEqual(q[0].quick_edits, { ...quickEdits, droppedExerciseIds: [], removedExerciseIds: [] });
+  const { rows: g } = await pool.query(`SELECT superset_group FROM tracking.set_logs WHERE session_id = $1 ORDER BY set_number, superset_group`, [id]);
+  assert.deepEqual(g.map((r) => r.superset_group).sort(), [1, 1, null]);
+  // Save time trimmed a, so progression leaves that session out for a only.
+  const hist = await exerciseLogHistory(yaw, [a.exerciseId, b.exerciseId]);
+  assert.equal(hist.get(a.exerciseId), undefined);
+  assert.equal(hist.get(b.exerciseId)?.length, 1);
+
+  const bad = await gql(LOG, { i: { templateId: s.templateId, sets: [{ ...sets[0], supersetGroup: 99 }] } }, yaw);
+  assert.equal(bad.errors?.[0].extensions.code, "BAD_USER_INPUT");
+  const badEq = await gql(LOG, { i: { templateId: s.templateId, sets: [sets[0]], quickEdits: { missingEquipment: ["Rocket"] } } }, yaw);
+  assert.equal(badEq.errors?.[0].extensions.code, "BAD_USER_INPUT");
 });
 
 test("weekly check-in: offer from a week's data, apply once, and the target moves", async () => {

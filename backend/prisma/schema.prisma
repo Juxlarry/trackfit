@@ -182,6 +182,8 @@ model WorkoutSession {
   /// Social module yet — kept on the model now so Phase 3 doesn't need a migration
   /// that touches already-logged sessions.
   shareToClubs    Boolean   @default(false)
+  /// Today-only Quick edits (sql/020_quick_edits.sql); {} when none.
+  quickEdits      Json      @default("{}")
   createdAt       DateTime  @default(now())
 
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -205,6 +207,8 @@ model SetLog {
   notes      String?
   /// One-off swap: the planned exercise this set replaced.
   replacesExerciseId String?
+  /// Sets done as a superset share a group number (sql/020_quick_edits.sql).
+  supersetGroup      Int?    @db.SmallInt
 
   session  WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   exercise Exercise       @relation(fields: [exerciseId], references: [id], onDelete: Restrict)

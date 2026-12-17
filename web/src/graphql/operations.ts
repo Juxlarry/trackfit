@@ -179,7 +179,7 @@ export const PLAN_FIELDS = gql`
       type
       name
       warmup { name dose }
-      exercises { exerciseId name pattern sets reps isCore swapped replaces suggestedLoadKg startLoadKg swappedFrom { exerciseId name } offer { kind weightKg reps steady fromWeightKg fromReps } }
+      exercises { exerciseId name pattern sets reps isCore swapped replaces suggestedLoadKg startLoadKg superset swappedFrom { exerciseId name } offer { kind weightKg reps steady fromWeightKg fromReps } }
     }
     restDays { weekday suggestion }
     adaptations { icon text }
@@ -871,5 +871,22 @@ export const WEEKLY_CHECKIN = gql`
 export const ANSWER_WEEKLY_CHECKIN = gql`
   mutation AnswerWeeklyCheckin($today: String!, $week: Int!, $apply: Boolean!, $eating: EatingAdherence) {
     answerWeeklyCheckin(today: $today, week: $week, apply: $apply, eating: $eating) { ${WEEKLY_FIELDS} }
+  }
+`;
+
+/** Quick edits (README "Weekly check-ins, quick edits and body checks", section 2). */
+export const EQUIPMENT_SWAPS = gql`
+  query EquipmentSwaps($templateId: ID!, $missing: [String!]!, $locked: [ID!], $inSession: [String!]) {
+    equipmentSwaps(templateId: $templateId, missing: $missing, locked: $locked, inSession: $inSession) {
+      exerciseId name
+      to { exerciseId name equipment sameMovement reason suggestedLoadKg }
+      options { exerciseId name equipment sameMovement reason suggestedLoadKg }
+    }
+  }
+`;
+
+export const ADDABLE_EXERCISES = gql`
+  query AddableExercises($templateId: ID!, $inSession: [String!]) {
+    addableExercises(templateId: $templateId, inSession: $inSession) { exerciseId name equipment family pattern suggestedLoadKg }
   }
 `;

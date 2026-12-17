@@ -114,6 +114,8 @@ export const trackingTypeDefs = /* GraphQL */ `
     rpe: Float
     "A one-off exercise swap: the planned exercise (in this session's template) this set replaces."
     replacesExerciseId: ID
+    "Sets done as a superset share a group number (1, 2, …) within the workout."
+    supersetGroup: Int
   }
 
   input LogWorkoutSessionInput {
@@ -126,6 +128,21 @@ export const trackingTypeDefs = /* GraphQL */ `
     sets: [SetLogInput!]!
     "How each exercise felt (README, Exercise ease). Optional; one per exercise with a logged set."
     ratings: [ExerciseRatingInput!]
+    "Today-only changes from Quick edits. Trimmed exercises are left out of progression."
+    quickEdits: QuickEditsInput
+  }
+
+  "What Quick edits changed in this workout (README Weekly check-ins, quick edits and body checks)."
+  input QuickEditsInput {
+    "The time chosen with Save time."
+    minutes: Int
+    "Exercises Save time took a set off (they neither count as steady nor reset progression)."
+    trimmedExerciseIds: [ID!]
+    droppedExerciseIds: [ID!]
+    removedExerciseIds: [ID!]
+    addedExerciseIds: [ID!]
+    "Equipment marked missing: Barbell, Bench, Cable, Machine, Dumbbell or Band."
+    missingEquipment: [String!]
   }
 
   enum Ease { EASY OKAY HARD }

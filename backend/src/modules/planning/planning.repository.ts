@@ -477,6 +477,8 @@ export async function exerciseLogHistory(userId: string, exerciseIds: string[], 
          FROM tracking.workout_sessions ws
          JOIN tracking.set_logs sl ON sl.session_id = ws.id
         WHERE ws.user_id = $1 AND sl.exercise_id = ANY($2::uuid[])
+          -- Save time took a set off: that session doesn't count for this exercise either way.
+          AND NOT COALESCE(ws.quick_edits->'trimmedExerciseIds', '[]'::jsonb) ? sl.exercise_id::text
         GROUP BY ws.id, ws.started_at, sl.exercise_id
      )
      SELECT s.exercise_id, s.started_at, s.sets, er.ease

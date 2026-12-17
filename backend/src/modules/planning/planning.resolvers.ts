@@ -2,7 +2,7 @@ import type { GraphQLContext } from "../../shared/auth/context.js";
 import { requireUser } from "../../shared/auth/context.js";
 import type { DietInput, TrainingBasics, TrainingDetails, TrainingInput } from "./engine/index.js";
 import {
-  completeFuelSetup, completeOnboarding, completeQuickOnboarding, exerciseSwapChoices, fineTuneTraining, getActivePlan, previewPlan,
+  addExerciseChoices, equipmentSwapChoices, completeFuelSetup, completeOnboarding, completeQuickOnboarding, exerciseSwapChoices, fineTuneTraining, getActivePlan, previewPlan,
   resetPlanExercise, swapPlanExercise, resetWeekSchedule, resumePlan, setStartDate, setTrainingDays, setWorkoutReminder, swapSessionDays,
   type ActivePlan, type OnboardingSubmission,
 } from "./planning.service.js";
@@ -101,6 +101,10 @@ export const planningResolvers = {
       const userId = requireUser(ctx).id;
       return (await getActivePlan(userId)) ? getCheckin(userId, args.today) : null;
     },
+    equipmentSwaps: (_p: unknown, args: { templateId: string; missing: string[]; locked?: string[] | null; inSession?: string[] | null }, ctx: GraphQLContext) =>
+      equipmentSwapChoices(requireUser(ctx).id, args.templateId, args.missing, args.locked ?? [], args.inSession ?? []),
+    addableExercises: (_p: unknown, args: { templateId: string; inSession?: string[] | null }, ctx: GraphQLContext) =>
+      addExerciseChoices(requireUser(ctx).id, args.templateId, args.inSession ?? []),
     weeklyCheckin: async (_p: unknown, args: { today: string }, ctx: GraphQLContext) => {
       const user = requireUser(ctx);
       return getWeeklyCheckin(user.id, args.today, user.units);
