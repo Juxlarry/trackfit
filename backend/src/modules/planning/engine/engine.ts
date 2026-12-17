@@ -280,9 +280,9 @@ export function restSuggestion(weekdayIdx: number, cardioLikes: string[]): strin
 }
 
 /**
- * 30 and 45-minute sessions pair their accessory and core work into supersets,
+ * 30 and 45-minute sessions pair exercises into supersets (push/pull main lifts, accessories, core),
  * as the plan reveal promises (README "Weekly check-ins, quick edits and body
- * checks", decision 6). Same rule as Save time: main lifts are never paired.
+ * checks", decisions 6 and 11). Same rule as Save time (canSuperset).
  */
 export function planSupersets(exercises: PlannedExercise[], sessionMinutes: number): PlannedExercise[] {
   return sessionMinutes <= 45 ? pairSupersets(exercises).exercises : exercises;

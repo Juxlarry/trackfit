@@ -97,35 +97,68 @@ export function estimateMinutes(s: QuickSession): number {
 
 // ── Supersets ─────────────────────────────────────────────────────────────
 
-/** Two exercises that can share a superset: neither a main lift, different families, not two stations. */
+const PUSH = new Set(["chestPress", "shoulderPress"]);
+const PULL = new Set(["row", "verticalPull"]);
+
+/** A push and a pull main lift (bench with rows, overhead press with pulldowns): they work opposite muscles, so each rests while the other works. */
+export function isPushPullPair(a: string, b: string): boolean {
+  const fa = familyOf(a), fb = familyOf(b);
+  if (!fa || !fb || !isMainLift(a) || !isMainLift(b)) return false;
+  return (PUSH.has(fa) && PULL.has(fb)) || (PULL.has(fa) && PUSH.has(fb));
+}
+
+/**
+ * Two exercises that can share a superset (README "Supersets: main lifts
+ * too", decided December 2026):
+ *  - two main lifts only as a push and a pull. Their stations don't matter:
+ *    the pair is the point of the session.
+ *  - a main lift with a core move, not two stations.
+ *  - accessory and core work in different families, not two core moves and
+ *    not two stations.
+ * A main lift never pairs with an accessory, which often trains the same
+ * muscles (bench press with a triceps move).
+ */
 export function canSuperset(a: string, b: string): boolean {
-  if (isMainLift(a) || isMainLift(b)) return false;
   const fa = familyOf(a), fb = familyOf(b);
   if (fa != null && fa === fb) return false;
   if (isCoreExercise(a) && isCoreExercise(b)) return false;
+  const ma = isMainLift(a), mb = isMainLift(b);
+  if (ma && mb) return isPushPullPair(a, b);
+  if (ma || mb) {
+    const other = ma ? b : a;
+    if (!isCoreExercise(other)) return false;
+  }
   return !(isStation(a) && isStation(b));
 }
 
 /**
- * Pairs the session's non-main exercises into supersets, in order, and moves
- * each partner straight after the exercise it pairs with. Existing groups and
- * `locked` exercises (sets already ticked) are left alone. Returns the new
- * list and the pairs made.
+ * Pairs the session into supersets and moves each partner straight after the
+ * exercise it pairs with, in three passes so the best pairs come first: main
+ * push/pull lifts, then accessory and core work, then a main lift with core
+ * left over. Existing groups and `locked` exercises (sets already ticked) are
+ * left alone. Returns the new list and the pairs made.
  */
 export function pairSupersets<T extends QuickExercise>(exercises: T[], locked: ReadonlySet<string> = new Set()): { exercises: T[]; pairs: [string, string][] } {
   const list = exercises.map((e) => ({ ...e }));
   let next = Math.max(0, ...list.map((e) => e.superset ?? 0)) + 1;
-  const free = (e: T) => !e.superset && !locked.has(e.name) && !isMainLift(e.name);
+  const free = (e: T) => !e.superset && !locked.has(e.name);
   const pairs: [string, string][] = [];
-  for (let i = 0; i < list.length; i++) {
-    if (!free(list[i])) continue;
-    const j = list.findIndex((e, k) => k > i && free(e) && canSuperset(list[i].name, e.name));
-    if (j < 0) continue;
-    list[i].superset = next;
-    const [partner] = list.splice(j, 1);
-    partner.superset = next++;
-    list.splice(i + 1, 0, partner);
-    pairs.push([list[i].name, partner.name]);
+  const passes: ((a: string, b: string) => boolean)[] = [
+    (a, b) => isMainLift(a) && isMainLift(b),
+    (a, b) => !isMainLift(a) && !isMainLift(b),
+    () => true,
+  ];
+  for (const kind of passes) {
+    for (let i = 0; i < list.length; i++) {
+      if (!free(list[i])) continue;
+      const j = list.findIndex((e, k) => k > i && free(e) && kind(list[i].name, e.name) && canSuperset(list[i].name, e.name));
+      if (j < 0) continue;
+      list[i].superset = next;
+      const [partner] = list.splice(j, 1);
+      partner.superset = next++;
+      list.splice(i + 1, 0, partner);
+      pairs.push([list[i].name, partner.name]);
+    }
   }
   return { exercises: list, pairs };
 }

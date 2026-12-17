@@ -436,15 +436,16 @@ Each step is a separate commit:
   Generated sessions estimate within a few minutes of their planned length. 30 and 45-minute sessions with supersets can come in a little under.
 - **`saveTime`** follows the spec's order, with one change: accessory rest drops to **45 s**, because it's already 60 s, so the spec's "cut to 60 s" would have saved nothing.
   - `saveTimeChoices` only offers lengths that land somewhere new, and reports where each lands.
-  - **Lower-body days often can't reach 30 minutes.** Squat, Romanian deadlift and leg press are all main lifts and keep their sets, so a 60-minute lower day bottoms out around 40 minutes. The choice says so ("30 min → about 40").
-- **Supersets** (`canSuperset`, `pairSupersets`):
-  - never a main lift;
-  - never two from the same family, or two core moves;
-  - never two that each need a machine, cable or bench station.
+  - **The floor:** main lifts and core keep their sets, so a 60-minute session bottoms out around 37 to 41 minutes with a full gym, lower for bodyweight plans. The choice says where it lands ("About 39 min").
+- **Supersets** (`canSuperset`, `pairSupersets`), with main lifts added by [decision 11](#check-in-and-body-decisions):
+  - two main lifts only as a push and a pull (bench press with rows or pulldowns, shoulder press with rows or pulldowns). Their stations don't matter.
+  - a main lift with a core move, not two stations;
+  - accessory and core work in different families, not two core moves and not two stations;
+  - never a main lift with an accessory, which often trains the same muscles.
 
-  Partners sit next to each other.
+  Pairing runs in three passes so the best pairs come first: push/pull main lifts, then accessories and core, then a main lift with core left over. Partners sit next to each other.
 - **Plan supersets (decision 6):** `buildWeek` pairs 30 and 45-minute sessions with the same rule. They're stored in `workout_template_exercises.superset_group` (`sql/019_plan_supersets.sql`), and the API returns them as `PlannedExercise.superset`.
-  - **Coverage:** short sessions are mostly main lifts plus core, so only about half get a pair (156 of 336 across every split and equipment setup), usually an accessory with a core move.
+  - **Coverage:** every short session gets at least one pair (336 of 336 across every split and equipment setup). Under the first rule, which never paired main lifts, it was 156.
   - **Existing plans** get supersets at their next rebuild: a change of days, fine-tuning, or the next cycle.
   - **A cycle swap** keeps the slot's superset group without checking the pairing rule again.
 - **Equipment unavailable** (`withoutEquipment`, `sessionEquipment`, `equipmentTags`):
@@ -482,7 +483,7 @@ Each step is a separate commit:
   - the plan's supersets show with the rail and a Superset tag;
   - session length is now the estimate ("about 37 min"), not the onboarding setting.
 - **Found while building:**
-  - **Save time is weak on full-gym upper days.** Bench press, lat pulldown, seated DB press and chest-supported row are all main lifts, and the only accessory can't pair with a cable crunch (two cable stations). So a 59-minute Upper day only reaches about 49 minutes. Pairing main lifts as push/pull supersets would fix most of this, but needs a change to the approved rule.
+  - **Save time was weak on full-gym upper days** under the first rule: a 59-minute Upper day only reached about 49 minutes, because its four big lifts couldn't pair. With push/pull main-lift supersets ([decision 11](#check-in-and-body-decisions)) it reaches about 39.
   - **Already there, not changed:** the workout screen saves the running workout inside a React state update, which logs a development-only "Cannot update a component while rendering a different component" warning on every tick.
 - **Checked:**
   - **Tests:** 131 unit tests (one new: a dropped exercise isn't also reported as trimmed) and 53 integration tests. The new integration test covers equipment swaps (locked exercises left, bad equipment refused), the add list, and logging a superset, a trim and an added exercise, with the trimmed session left out of progression.
@@ -509,6 +510,7 @@ Decided by the App Owner in December 2026, all as proposed:
 8. **Old photos:** each moves into the Front tile of its slot.
 9. **Body fat and targets:** body checks don't change calorie targets for now.
 10. **Coaches:** see measurements only under the client's existing data-sharing consent covering progress.
+11. **Supersets: main lifts too** (after step 4, December 2026). Two main lifts pair as a push and a pull, and a main lift can pair with core, in Save time and in 30 and 45-minute plans. Main lifts still never pair with accessories. Push/pull pairs ignore the station rule, so bench press with lat pulldown is allowed. That last part was Claude's call, open to change.
 
 ## App polish: workouts, weigh-ins, cardio and Fuel (spec)
 

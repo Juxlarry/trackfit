@@ -16,8 +16,8 @@ const ex = (name: string, sets = 3, reps = "10-15"): PlannedExercise => ({ name,
 const warmup = [{ name: "Arm circles", dose: "30 s" }, { name: "Light set of your first lift", dose: "1 x 10" }];
 
 test("estimate: matches the plan's session lengths", () => {
-  // Short sessions now include supersets, so they can come in a little under.
-  for (const [mins, lo, hi] of [[30, 26, 34], [45, 35, 48], [60, 52, 62]] as const) {
+  // Short sessions include supersets, push/pull main lifts too, so they come in under their length.
+  for (const [mins, lo, hi] of [[30, 22, 34], [45, 30, 48], [60, 52, 62]] as const) {
     for (const equipment of ["FULL_GYM", "DUMBBELLS", "BODYWEIGHT"] as const) {
       for (const s of buildWeek({ ...t, sessionMinutes: mins, equipment }).sessions) {
         const m = estimateMinutes(s);
@@ -41,10 +41,16 @@ test("estimate: work, rest, setup and warm-up add up", () => {
   assert.equal(estimateMinutes({ warmup: [], exercises: [ex("DB curl"), ex("Rope pushdown")] }), 12);
 });
 
-test("supersets: never main lifts, same family, two core or two stations", () => {
+test("supersets: push/pull main lifts, main with core, accessories apart; never same family, two core or two stations", () => {
   assert.equal(canSuperset("DB curl", "Rope pushdown"), true);
   assert.equal(canSuperset("Walking lunge", "Hanging knee raise"), true);
-  assert.equal(canSuperset("Bench press", "DB curl"), false, "main lift");
+  assert.equal(canSuperset("Bench press", "Lat pulldown"), true, "push/pull, stations don't matter");
+  assert.equal(canSuperset("Seated DB shoulder press", "Chest-supported row"), true);
+  assert.equal(canSuperset("Bench press", "Overhead press"), false, "two pushes");
+  assert.equal(canSuperset("Back squat", "Romanian deadlift"), false, "two lower main lifts");
+  assert.equal(canSuperset("Back squat", "Hanging knee raise"), true, "main lift with core");
+  assert.equal(canSuperset("Lat pulldown", "Cable crunch"), false, "main with core, but two cable stations");
+  assert.equal(canSuperset("Bench press", "DB curl"), false, "main lift with an accessory");
   assert.equal(canSuperset("DB curl", "Hammer curl"), false, "same family");
   assert.equal(canSuperset("Plank", "Dead bug"), false, "two core");
   assert.equal(canSuperset("Cable lateral raise", "Rope pushdown"), false, "two cable stations");
@@ -54,11 +60,13 @@ test("supersets: never main lifts, same family, two core or two stations", () =>
 test("supersets: partners move next to each other; locked and grouped ones stay", () => {
   const list = [ex("Bench press", 4, "6-10"), ex("DB curl"), ex("Lat pulldown", 4, "6-10"), ex("Rope pushdown"), ex("Cable crunch")];
   const { exercises, pairs } = pairSupersets(list);
-  assert.deepEqual(pairs, [["DB curl", "Rope pushdown"]]);
+  assert.deepEqual(pairs, [["Bench press", "Lat pulldown"], ["DB curl", "Rope pushdown"]], "main push/pull first");
   assert.deepEqual(exercises.map((e) => [e.name, e.superset ?? null]), [
-    ["Bench press", null], ["DB curl", 1], ["Rope pushdown", 1], ["Lat pulldown", null], ["Cable crunch", null],
+    ["Bench press", 1], ["Lat pulldown", 1], ["DB curl", 2], ["Rope pushdown", 2], ["Cable crunch", null],
   ]);
-  assert.deepEqual(pairSupersets(list, new Set(["DB curl"])).pairs, [], "with DB curl ticked, the pushdown and crunch are both cable: no pair");
+  assert.deepEqual(pairSupersets(list, new Set(["DB curl"])).pairs, [["Bench press", "Lat pulldown"]], "with DB curl ticked, the pushdown and crunch are both cable: no second pair");
+  const lower = [ex("Back squat", 4, "6-10"), ex("Romanian deadlift", 4, "6-10"), ex("Hanging knee raise")];
+  assert.deepEqual(pairSupersets(lower).pairs, [["Back squat", "Hanging knee raise"]], "main with core comes last");
 });
 
 test("plan: 30 and 45-minute sessions get supersets, longer ones don't", () => {
