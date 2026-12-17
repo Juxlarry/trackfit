@@ -392,6 +392,27 @@ test("activities: estimated vs entered calories and validation", async () => {
   assert.equal(del.deleteActivity, true);
 });
 
+test("plan supersets: 45-minute sessions are saved with their pairs, 60-minute ones without", async () => {
+  const kwame = await newUser("Kwame");
+  const short = { ...training, sessionMinutes: 45, equipment: "DUMBBELLS", warmup: false, injuries: [], fullBodyDay: false };
+  const plan = (await ok(ONBOARD, { i: { displayName: "Kwame", screening: screeningClear, training: short, diet, mindset: {}, startDate: today } }, kwame)).completeOnboarding.plan;
+  const Q = `{ myPlan { sessions { name exercises { name superset } } } }`;
+  const saved = (await ok(Q, {}, kwame)).myPlan.sessions;
+  const pairs = saved.flatMap((s: any) => s.exercises.filter((e: any) => e.superset));
+  assert.ok(pairs.length >= 2, JSON.stringify(saved));
+  for (const s of saved) {
+    const groups = s.exercises.map((e: any) => e.superset).filter(Boolean);
+    for (const g of new Set(groups)) assert.equal(groups.filter((x: any) => x === g).length, 2, `${s.name}: a pair is two exercises`);
+  }
+  assert.deepEqual(saved.map((s: any) => s.exercises.map((e: any) => e.name)), plan.sessions.map((s: any) => s.exercises.map((e: any) => e.name)), "same order as generated");
+  const long = (await ok(`{ myPlan { sessions { exercises { superset } } } }`, {}, await (async () => {
+    const id = await newUser("Abena");
+    await ok(ONBOARD, { i: { displayName: "Abena", screening: screeningClear, training: { ...short, sessionMinutes: 60 }, diet, mindset: {}, startDate: today } }, id);
+    return id;
+  })())).myPlan.sessions;
+  assert.ok(long.every((s: any) => s.exercises.every((e: any) => e.superset === null)));
+});
+
 test("weekly check-in: offer from a week's data, apply once, and the target moves", async () => {
   const ama = await newUser("Ama");
   await ok(ONBOARD, { i: { displayName: "Ama", screening: screeningClear, training: { ...training, injuries: [], fullBodyDay: false }, diet, mindset: {}, startDate: today } }, ama);

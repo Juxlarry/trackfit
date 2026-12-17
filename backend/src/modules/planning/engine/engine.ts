@@ -2,6 +2,7 @@ import {
   ACTIVITY_TYPES, CARDIO_LIKE_TO_TYPE, CORE, POOL, RECIPES, SESSION_NAMES, SWAPS,
   alternativesFor, equipmentClass, isCoreExercise, isIsolation, isMainLift, patternOf, targetMuscle, warmupFor,
 } from "./catalog.js";
+import { pairSupersets } from "./quickEdits.js";
 import type {
   Adaptation, BuildOptions, DayMenu, DietInput, Effort, GeneratedPlan, HealthScreening, MealPattern, MealSlot,
   MenuItem, Pace, PlannedExercise, PlannedSession, PriorityMuscle, Projection, Recipe, SessionType, Targets,
@@ -278,6 +279,15 @@ export function restSuggestion(weekdayIdx: number, cardioLikes: string[]): strin
   return `${ACTIVITY_TYPES[likes[weekdayIdx % likes.length]].label}, 30 to 45 min`;
 }
 
+/**
+ * 30 and 45-minute sessions pair their accessory and core work into supersets,
+ * as the plan reveal promises (README "Weekly check-ins, quick edits and body
+ * checks", decision 6). Same rule as Save time: main lifts are never paired.
+ */
+export function planSupersets(exercises: PlannedExercise[], sessionMinutes: number): PlannedExercise[] {
+  return sessionMinutes <= 45 ? pairSupersets(exercises).exercises : exercises;
+}
+
 export function buildWeek(i: TrainingInput, days = i.daysPerWeek, opts: BuildOptions = {}): WeekPlan {
   const types = splitTypes(days, i);
   const names = sessionNames(types);
@@ -287,7 +297,7 @@ export function buildWeek(i: TrainingInput, days = i.daysPerWeek, opts: BuildOpt
     type: types[k],
     name: names[k],
     warmup: i.warmup ? warmupFor(types[k]) : [],
-    exercises: exercisesFor(types[k], i, 0, opts),
+    exercises: planSupersets(exercisesFor(types[k], i, 0, opts), i.sessionMinutes),
   }));
   const restDays = [0, 1, 2, 3, 4, 5, 6]
     .filter((d) => !weekdays.includes(d))

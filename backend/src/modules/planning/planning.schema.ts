@@ -139,6 +139,8 @@ export const planningTypeDefs = /* GraphQL */ `
     offer: ProgressionOffer
     "In a check-in preview: last cycle's exercise this one replaces for variety."
     rotatedFrom: String
+    "Superset group within the session (1, 2, …): partners share it and alternate sets. Null for straight sets."
+    superset: Int
   }
   type PlannedSession {
     "Generated workout template id (present on saved plans, null in previews)."

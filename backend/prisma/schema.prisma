@@ -160,6 +160,8 @@ model WorkoutTemplateExercise {
   replaces         String?
   /// Swapped for the rest of the cycle: the planned exercise, for "Back to …".
   swappedFromExerciseId String?
+  /// Superset group within the session (sql/019_plan_supersets.sql); null = straight sets.
+  supersetGroup    Int?    @db.SmallInt
 
   template WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   exercise Exercise        @relation(fields: [exerciseId], references: [id], onDelete: Restrict)

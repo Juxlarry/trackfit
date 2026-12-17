@@ -424,6 +424,36 @@ Each step is a separate commit:
   - 119 unit and 51 integration tests pass.
   - A headless Chromium run at 390 px wide, dark mode, against the local API: the offer card, the not-enough card, Apply, then Fuel at the new target, with no button text overflowing.
 
+### Quick edits engine as built (step 3 of 5)
+
+- **Engine:** `engine/quickEdits.ts`, pure and shared by the API and the app.
+- **`estimateMinutes`:**
+  - each set is 40 s of work (or the top of a timed hold) plus the workout timer's rest: 90 s after main lifts, 60 s otherwise;
+  - each exercise adds 1 minute to set up;
+  - a superset rests once per round, plus 15 s to switch;
+  - the warm-up adds 5 minutes, or 3 for the short one.
+
+  Generated sessions estimate within a few minutes of their planned length. 30 and 45-minute sessions with supersets can come in a little under.
+- **`saveTime`** follows the spec's order, with one change: accessory rest drops to **45 s**, because it's already 60 s, so the spec's "cut to 60 s" would have saved nothing.
+  - `saveTimeChoices` only offers lengths that land somewhere new, and reports where each lands.
+  - **Lower-body days often can't reach 30 minutes.** Squat, Romanian deadlift and leg press are all main lifts and keep their sets, so a 60-minute lower day bottoms out around 40 minutes. The choice says so ("30 min → about 40").
+- **Supersets** (`canSuperset`, `pairSupersets`):
+  - never a main lift;
+  - never two from the same family, or two core moves;
+  - never two that each need a machine, cable or bench station.
+
+  Partners sit next to each other.
+- **Plan supersets (decision 6):** `buildWeek` pairs 30 and 45-minute sessions with the same rule. They're stored in `workout_template_exercises.superset_group` (`sql/019_plan_supersets.sql`), and the API returns them as `PlannedExercise.superset`.
+  - **Coverage:** short sessions are mostly main lifts plus core, so only about half get a pair (156 of 336 across every split and equipment setup), usually an accessory with a core move.
+  - **Existing plans** get supersets at their next rebuild: a change of days, fine-tuning, or the next cycle.
+  - **A cycle swap** keeps the slot's superset group without checking the pairing rule again.
+- **Equipment unavailable** (`withoutEquipment`, `sessionEquipment`, `equipmentTags`):
+  - **Bench** is a new tag, from a list of the 16 library exercises that need one;
+  - swaps come from `exerciseSwapOptions` with every missing tag removed;
+  - picks don't repeat within the session, and an exercise with nothing left is marked skip.
+- **Checked:** 11 engine tests (estimates against every planned length, the trim order, main lifts and core kept, 2-set floor, locked exercises, choices, the pairing rules, equipment and the bench) and an integration test (45-minute plans saved with pairs in generated order, 60-minute plans without). 130 unit and 52 integration tests pass.
+- **Not yet:** the Quick edits sheet, supersets in the workout and on Train, Add and Remove (step 4).
+
 ### Check-in and body decisions
 
 Decided by the App Owner in December 2026, all as proposed:

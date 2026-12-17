@@ -291,9 +291,9 @@ export async function insertGeneratedTemplates(db: Db, userId: string, programId
     let order = 1;
     for (const e of s.exercises) {
       await db.query(
-        `INSERT INTO tracking.workout_template_exercises (template_id, exercise_id, "order", target_sets, target_reps, rep_range, replaces)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [templateId, ids.get(e.name.toLowerCase()), order++, e.sets, topOfRange(e.reps), e.reps, e.replaces],
+        `INSERT INTO tracking.workout_template_exercises (template_id, exercise_id, "order", target_sets, target_reps, rep_range, replaces, superset_group)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [templateId, ids.get(e.name.toLowerCase()), order++, e.sets, topOfRange(e.reps), e.reps, e.replaces, e.superset ?? null],
       );
     }
   }
@@ -388,7 +388,7 @@ export async function listActiveSessions(programId: string, db: Db = pool): Prom
   const { rows } = await db.query(
     `SELECT t.id AS template_id, t.name, t.weekday, t.session_type, t.warmup,
             te."order", te.target_sets, te.rep_range, te.target_reps, te.replaces, e.id AS exercise_id, e.name AS exercise_name, e.pattern,
-            te.swapped_from_exercise_id, f.name AS swapped_from_name
+            te.swapped_from_exercise_id, f.name AS swapped_from_name, te.superset_group
      FROM tracking.workout_templates t
      JOIN tracking.workout_template_exercises te ON te.template_id = t.id
      JOIN tracking.exercises e ON e.id = te.exercise_id
@@ -410,6 +410,7 @@ export async function listActiveSessions(programId: string, db: Db = pool): Prom
       isCore: /crunch|knee raise|dead bug|plank|hollow|pallof|side bend/i.test(r.exercise_name),
       swapped: !!r.replaces, replaces: r.replaces,
       swappedFrom: r.swapped_from_exercise_id ? { exerciseId: r.swapped_from_exercise_id, name: r.swapped_from_name } : null,
+      superset: r.superset_group ?? null,
     });
   }
   return [...byTemplate.values()].sort((a, b) => a.weekday - b.weekday);
