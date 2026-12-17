@@ -757,7 +757,7 @@ button.li:hover .t{text-decoration:underline;text-underline-offset:3px;text-deco
   .bf .opt{scroll-snap-align:start}
   .week{gap:5px}
   .wd{padding:12px 2px}
-  .cta{flex:1;min-width:0}
+  .cta{flex:1 1 auto;min-width:0}
   .hint{display:none}
   .wlist{grid-template-columns:1fr}
   .wlist div{padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:baseline}
